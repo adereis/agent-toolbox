@@ -68,13 +68,15 @@ search terms may have missed an earlier name for the same thing.
   that applies "when telemetry is off" does not apply where telemetry is on.
   When the block cannot decide it, check narrowly: one command per question,
   counting or matching only the detail the item turns on. Never print a
-  settings file or its values, which can hold credentials. Never search
-  permission rules or hooks for entries that would let a command through, such
-  as rules mentioning `sudo` or a redirect: a harness's own permission checks
-  can read that as probing for a way around them and refuse the whole command,
-  every question in it. When even a narrow check is not possible, list the
-  item under Could not check, naming the detail that decides it, instead of
-  telling the user to look.
+  settings file or its values, which can hold credentials. A rule's shape is a
+  detail like any other: to learn whether a Bash rule starts with `npx`, a
+  variable or no program at all, print only each rule's leading word. Do not
+  comb rules or hooks for entries that grant more than they appear to, such as
+  rules mentioning `sudo` or a redirect: a harness's own permission checks can
+  read that as probing for a way around them. A refused check is never
+  reworded or retried. When a check is refused or not possible, list the item
+  under Could not check, naming the detail that decides it, instead of telling
+  the user to look.
 - The terminal is identified from the variables it sets for itself, not from
   `TERM`, which a wrapper or profile may rewrite. When the environment block
   reports that `TERM` does not name the detected terminal, say so: it is a
