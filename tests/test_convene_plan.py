@@ -151,18 +151,20 @@ class PlanTests(unittest.TestCase):
 
     def test_family_resolution_rules(self):
         slugs = ["gpt-5.5", "gpt-5.4-terra", "gpt-5.10-terra", "gpt-6-terra-mini",
-                 "gemini-3.8-flash", "gemini-3.1-pro", "claude-haiku-4-5-20251001"]
+                 "gemini-3.8-flash", "gemini-4-neon", "gemini-4-carbon",
+                 "claude-haiku-4-5-20251001"]
         pick = harnesses.newest_in_family
         # Versions compare as numbers, so 5.10 is newer than 5.4, and the
         # plainest member wins: the newer gpt-6-terra-mini is not `terra`.
         self.assertEqual(pick("terra", slugs), "gpt-5.10-terra")
         self.assertEqual(pick("terra-mini", slugs), "gpt-6-terra-mini")
-        self.assertEqual(pick("Gemini-Pro", slugs), "gemini-3.1-pro")
+        self.assertEqual(pick("Gemini-Carbon", slugs), "gemini-4-carbon")
+        self.assertEqual(pick("neon", slugs), "gemini-4-neon")
         self.assertEqual(pick("haiku", slugs), "claude-haiku-4-5-20251001")
         self.assertIsNone(pick("luna", slugs))
-        with self.assertRaisesRegex(ValueError, r"more than one family \(gemini-flash, gemini-pro\)"):
+        with self.assertRaisesRegex(ValueError, r"more than one family \(gemini-carbon, gemini-flash, gemini-neon\)"):
             pick("gemini", slugs)
-        self.assertTrue(harnesses.is_family("gemini-pro"))
+        self.assertTrue(harnesses.is_family("neon"))
         self.assertFalse(harnesses.is_family("gpt-5.6-terra"))
         # The served id satisfies a family when it carries every family word;
         # `fable` failed here once, because only three aliases were known.
@@ -178,7 +180,7 @@ class PlanTests(unittest.TestCase):
         """One default across harnesses would hand `opus` to Gemini."""
         self.assertIsNone(plan.DEFAULTS["model"], "no cross-harness model default")
         for name, expected in (("claude", "opus"), ("codex", "terra"),
-                               ("agy", "gemini-pro")):
+                               ("agy", "neon")):
             with self.subTest(harness=name):
                 self.assertEqual(harnesses.get(name).default_model, expected)
         # Stated as invariants, not as a list: a harness added later that
@@ -192,17 +194,19 @@ class PlanTests(unittest.TestCase):
                                 f"{name} must default to a family, not a version")
         # End to end, where the plan names no model at any level, for each
         # harness whose catalog the sandbox can stand in for.
-        for name, expected in (("claude", "opus"), ("codex", "gpt-5.6-terra")):
+        for name, expected, extra in (("claude", "opus", {}),
+                                      ("codex", "gpt-5.6-terra", {}),
+                                      ("agy", "gemini-4-neon-high", {"isolation": "none"})):
             with self.subTest(harness=name):
                 root, frozen = self.prepare(self.box.plan(model=None, seats=[
-                    {"id": "a", "persona": "sec-urity", "harness": name}]))
+                    {"id": "a", "persona": "sec-urity", "harness": name, **extra}]))
                 self.assertEqual(frozen["seats"][0]["model"], expected)
 
     def test_an_audited_harness_widens_an_inherited_tool_set_and_says_so(self):
         """A review panel writes `tools = "read"` once, for every seat."""
         root, frozen = self.prepare(self.box.plan(tools="read", seats=[
             {"id": "a", "persona": "sec-urity", "harness": "agy",
-             "model": "gemini-3.1-pro", "isolation": "none"}]))
+             "model": "gemini-4-carbon", "isolation": "none"}]))
         seat = frozen["seats"][0]
         self.assertEqual(seat["tools"], "write")
         self.assertEqual(seat["tools_relaxed"]["requested"], "read")
@@ -212,7 +216,7 @@ class PlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot confine a seat"):
             self.prepare(self.box.plan(seats=[
                 {"id": "a", "persona": "sec-urity", "harness": "agy",
-                 "model": "gemini-3.1-pro", "isolation": "none", "tools": "read"}]))
+                 "model": "gemini-4-carbon", "isolation": "none", "tools": "read"}]))
 
     def test_every_harness_can_take_raw_arguments_from_the_plan(self):
         """`agy` is a first-class harness, so `agy_args` must reach the seat."""

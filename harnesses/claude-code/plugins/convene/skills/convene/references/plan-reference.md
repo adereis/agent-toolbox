@@ -13,7 +13,7 @@ annotated template is `templates/panel.toml`.
 | `post_length` | 400 | words per post; a phase may override with `length` |
 | `jobs` | per harness | seats in parallel per round; the default runs each harness's seats independently, up to `per_harness` each, because only seats sharing an account share a quota wall |
 | `harness` | `claude` | seat default: `claude`, `codex` or `agy` |
-| `model` | the harness's own | seat default; a family (`opus`, `terra`, `gemini-pro`) resolves at prepare to the newest version its harness's catalog lists and is frozen there, and a version (`opus-5.5`, `gpt-5.6-terra`) pins; unset means each harness's default family (`opus`, `terra`, `gemini-pro`); verified against the served model |
+| `model` | the harness's own | seat default; a family (`opus`, `terra`, `neon`) resolves at prepare to the newest version its harness's catalog lists and is frozen there, and a version (`opus-5.5`, `gpt-5.6-terra`, `gemini-4-carbon`) pins; unset means each harness's default family (`opus`, `terra`, `neon`); verified against the served model |
 | `effort` | `high` | seat default; harness-specific values |
 | `tools` | `read` | seat default: `none`, `read`, `write`, `research` |
 | `isolation` | `strongest` | seat default: `strongest`, `enforced`, `private-home`, `none` |
@@ -46,7 +46,7 @@ the defaults for one run.
 
 Material paths are relative to the project root unless
 `relative_to = "plan"`. Instruction files (`AGENTS.md`, `CLAUDE.md`,
-`.claude/`, `.codex/`) are refused as materials. A `label` is what the
+`GEMINI.md`, `.claude/`, `.codex/`, `.gemini/`) are refused as materials. A `label` is what the
 seats are told about the file.
 
 ## Run directory
@@ -55,7 +55,7 @@ seats are told about the file.
 plan.json  plan-digest.json  budget.json  run.log  run.lock
 chair/rNNN.md                          operator notes, read before round NNN
 work/<seat>/{START.md, materials/, outbox/, board/, repo/}
-homes/<seat>/{claude,codex}/           private harness homes
+homes/<seat>/{claude,codex,agy}/       private harness homes
 board/posts/<seat>/rNNN.md             promoted posts
 board/made/<seat>/rNNN/<file>          deliverables and changes.patch
 board/rounds/rNNN/{digest.md,digest.json,convergence.json}

@@ -254,24 +254,34 @@ say `judging is advisory`.
 
 **Prerequisites:** `agy` logged in (`~/.gemini/oauth_creds.json`), Linux
 with `bwrap` and `xdg-dbus-proxy`, run from a desktop session (the
-keyring is reached over the session bus). One seat on the cheapest Flash
-tier `agy models` lists.
+keyring is reached over the session bus). One seat on a cheap model
+tier `agy models` lists (`hydrogen` or `flash` at `effort = "low"`).
 
 **Doctor:** `convene doctor` must list `agy` with a version and
 `credentials present`, and its `--model` probe `✓` (this probe reaches the
 network, unlike the others, because agy refreshes its token before
 validating flags).
 
-**Panel:** a one-seat panel with `harness = "agy"`, `tools = "write"`,
+**Panel / ask:** a one-seat panel or `convene ask` with `harness = "agy"`,
 `isolation = "enforced"`. Expected: `prepare` prints the effort variant
-slug (`gemini-3.8-flash-low`); the receipt's `model` equals it,
-`filesystem` says audited, `tool_calls` counts the transcript's tool
-steps; the native transcript is under the run's `homes/<seat>/agy/`; the
-receipt's `isolation.session_bus.names` is `["org.freedesktop.secrets"]`
+slug (`gemini-4-hydrogen-low (from hydrogen)`); the receipt's `model`
+equals it, `filesystem` says audited, `tool_calls` counts the transcript's
+tool steps; the native transcript is under the run's `homes/<seat>/agy/`;
+the receipt's `isolation.session_bus.names` is `["org.freedesktop.secrets"]`
 and its red flags say the session bus was proxied in. Set `isolation =
-"private-home"` and confirm `prepare` refuses naming
-`enforced` and `none`. Follow the seat with `convene follow NAME SEAT`
-while it runs.
+"private-home"` and confirm `prepare` refuses naming `enforced` and `none`.
+Follow the seat with `convene follow NAME SEAT` while it runs.
+
+**Observed on Linux, 2026-11-26:** `convene doctor` on `agy` 1.5.18
+reported `credentials present` and passed `--model`. Four isolated
+`convene ask agy/<family> --effort low --no-repo` runs across `neon`,
+`carbon`, `hydrogen`, and `argon` resolved to `gemini-4-neon-low`,
+`gemini-4-carbon-low`, `gemini-4-hydrogen-low`, and `gemini-4-argon-low`,
+completed inside the enforced `bwrap` jail with `xdg-dbus-proxy` in
+3.4–5.3s, verified `init.model` against the requested slug, kept their
+native transcripts under each run's private home, and exported
+`Assisted-by: Antigravity (gemini-4-<family>)` with the effort suffix
+stripped.
 
 ## IT-13: Convene operated from Codex
 

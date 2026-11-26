@@ -578,7 +578,7 @@ class JailInvariantTests(unittest.TestCase):
         with patch.object(bwrap.sys, "platform", "linux"):
             root, _ = plan.prepare(self.box.plan(seats=[
                 {"id": "g", "persona": "quinn-t-shun", "harness": "agy",
-                 "model": "gemini-3.8-flash", "effort": "low", "tools": "write",
+                 "model": "gemini-4-hydrogen", "effort": "low", "tools": "write",
                  "isolation": "enforced"}]), project_root=self.box.project,
                 range_spec="HEAD~1..HEAD")
             round_.run_round(root, 1)

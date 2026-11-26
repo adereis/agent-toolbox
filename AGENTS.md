@@ -202,7 +202,7 @@ than an outbox file, because their default read tool set cannot write
 one; `prepare` refuses any phase that asks a seat without
 `tools = "write"` for a file.
 
-Models are named by family (`opus`, `terra`, `gemini-pro`), never by a
+Models are named by family (`opus`, `terra`, `neon`), never by a
 version, in defaults, templates and examples of what to write. A family
 resolves at prepare to the newest version the harness's own catalog lists
 (`newest_in_family` in `harnesses/__init__.py`) and the resolved id is

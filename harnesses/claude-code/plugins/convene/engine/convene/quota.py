@@ -52,7 +52,8 @@ def session_id(harness, stream):
     elif harness == "claude":
         ids = [r["session_id"] for r in stream if r.get("session_id")]
     elif harness == "agy":
-        ids = [r["conversation_id"] for r in stream if r.get("conversation_id")]
+        ids = [cid for r in stream
+               if (cid := r.get("conversation_id") or (r.get("result") or {}).get("conversation_id"))]
     else:
         raise ValueError(f"unknown harness: {harness}")
     unique = list(dict.fromkeys(ids))

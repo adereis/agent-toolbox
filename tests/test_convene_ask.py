@@ -147,6 +147,20 @@ class AskTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "is a room, not an ask"):
             ask.follow_up(root, "Hello?")
 
+    def test_an_agy_ask_widens_default_tools_and_refuses_an_explicit_narrow_set(self):
+        (self.box.home / ".config/agent-toolbox/convene.toml").write_text('isolation = "none"\n')
+        (self.box.home / ".gemini").mkdir(exist_ok=True)
+        (self.box.home / ".gemini/oauth_creds.json").write_text("{}")
+        code, text = self.cli("ask", "agy/hydrogen", "--effort", "low", "Is add() right?",
+                              "--name", "q-agy")
+        self.assertEqual(code, 0, text)
+        self.assertIn("agy/gemini-4-hydrogen-low (from hydrogen)", text)
+        self.assertIn("! tools widened from 'read' to 'write'", text)
+        code, text = self.cli("ask", "agy/hydrogen", "--tools", "none", "Is add() right?",
+                              "--name", "q-agy-none")
+        self.assertEqual(code, 1)
+        self.assertIn("cannot confine a seat to tools = \"none\"", text)
+
 
 if __name__ == "__main__":
     unittest.main()

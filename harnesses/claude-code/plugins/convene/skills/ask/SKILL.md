@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Ask another model's own CLI session a question, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\"), Antigravity (\"ask agy\", \"ask gemini\"). Use when the user names one of those to ask, consult, get a second opinion from, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
+description: "Ask another model's own CLI session a question, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\"), Antigravity (\"ask agy\", \"ask gemini\", neon, carbon, hydrogen, argon). Use when the user names one of those to ask, consult, get a second opinion from, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
 ---
 
 # Ask another model
@@ -29,15 +29,17 @@ The user names a harness and maybe a model family. Pass it as
 | codex, ask codex | `codex` (its default family) |
 | codex sol, sol, terra, luna | `codex/sol`, `codex/terra`, `codex/luna` |
 | claude, opus, sonnet, haiku | `claude/opus`, `claude/sonnet`, `claude/haiku` |
-| agy, antigravity, gemini, gemini pro | `agy/gemini-pro` |
-| gemini flash | `agy/gemini-flash` |
+| agy, antigravity, gemini | `agy` (its default family, `neon`) |
+| neon, carbon, hydrogen, argon | `agy/neon`, `agy/carbon`, `agy/hydrogen`, `agy/argon` |
+| gemini flash, flash | `agy/flash` |
 
 Name a family, never a version, unless the user named a version. The
 engine resolves the family to the newest model that harness lists and
 prints what it chose, as in `gpt-6.1-sol (from sol)`. It refuses a name
 no catalog can place and lists the families that exist; report that
-rather than guessing another. Bare `gemini` is ambiguous between Flash
-and Pro, which is why the table maps it to Pro.
+rather than guessing another. Bare `gemini` is ambiguous in the catalog
+across Neon, Carbon, Argon, Hydrogen and Flash, which is why the table
+maps a bare "ask gemini" to `agy`.
 
 ## Writing the question
 

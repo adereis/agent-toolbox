@@ -35,7 +35,7 @@ operator may be any of them.
    `convene personas` lists every persona with its id and one line of
    what it reviews; read it rather than inventing an id, because a plan
    naming one that does not exist fails at prepare.
-   Write a model as its family (`opus`, `terra`, `gemini-pro`) unless the
+   Write a model as its family (`opus`, `terra`, `neon`) unless the
    user named a version. `convene prepare` resolves the family to the
    newest version the harness lists and prints what it chose, as in
    `gpt-5.6-terra (from terra)`. It refuses a name no catalog can place
@@ -157,7 +157,7 @@ instruction files, no hooks. When the user asks for one of
 those, or a seat needs it (a reviewer that must check a source, a seat
 that must call a project MCP server), open it explicitly: `grants` in the
 plan or seat, `prepare --grant web,mcp` for one run, or the user's config
-file for every run. Raw harness arguments (`claude_args`, `codex_args`)
+file for every run. Raw harness arguments (`claude_args`, `codex_args`, `agy_args`)
 cover anything without a name. Never open a door silently to make a run
 work; say which one and why in the report.
 

@@ -55,7 +55,7 @@ checkout the seat gets no files, and a directory holding the home
 directory is never bound into a seat.
 
 The seat is `HARNESS` or `HARNESS/FAMILY`: `codex/sol`, `codex/terra`,
-`claude/opus`, `agy/gemini-pro`. Its persona defaults to `consultant`,
+`claude/opus`, `agy/neon`, `agy/carbon`. Its persona defaults to `consultant`,
 which answers plainly and says when it thinks the question is wrong.
 `--persona`, `--tools none|read|research`, `--grant web` and `--effort`
 set the seat for the whole conversation. A long question can come from
@@ -155,7 +155,7 @@ filled in from the template's defaults. A run starts several provider
 sessions and spends real quota, so you see the plan before it spends any.
 
 Name a seat's model by its family: `opus`, `fable`, `terra`, `sol`,
-`gemini-pro`, `flash`. `prepare` resolves a family to the newest version
+`neon`, `carbon`, `hydrogen`, `argon`, `flash`. `prepare` resolves a family to the newest version
 that harness's own catalog lists, so a plan written today picks up next
 month's release without an edit. The resolved version is frozen into the
 run, and every round of that run uses it. For example, `seat=codex/terra`
@@ -331,7 +331,7 @@ receipt says it was granted:
 | Where | Field | Effect |
 |---|---|---|
 | plan, seat, config file, `prepare --grant` | `grants = ["web", "mcp", "settings", "instructions", "hooks"]` | named doors, mapped per harness (below) |
-| plan, seat, config file | `claude_args = [...]`, `codex_args = [...]` (a seat may write `args`) | raw arguments appended to that harness's command line, for anything without a name: `--mcp-config path`, `-c mcp_servers.x.command=...` |
+| plan, seat, config file | `claude_args = [...]`, `codex_args = [...]`, `agy_args = [...]` (a seat may write `args`) | raw arguments appended to that harness's command line, for anything without a name: `--mcp-config path`, `-c mcp_servers.x.command=...` |
 | plan, seat, config file | `env = ["NAME", ...]` | operator environment variables passed through by name, on every tier |
 | plan, seat, config file, `prepare --tools` | `tools = "write"` or `"research"` | a wider tool set |
 
@@ -353,7 +353,7 @@ Defaults that should apply to every plan go in a config file:
 `~/.config`), `<project>/.convene/config.toml` for a project. Both accept the
 seat-default keys (`harness`, `model`, `effort`, `tools`, `isolation`,
 `visibility`, `workspace`, `compaction`, `persona`, `grants`, `claude_args`,
-`codex_args`, `env`, `jobs`) and nothing else; the project file wins over
+`codex_args`, `agy_args`, `env`, `jobs`) and nothing else; the project file wins over
 the user file, the plan over both, a seat over the plan, and `prepare`'s
 flags over the seat defaults. `prepare` prints which files it read.
 

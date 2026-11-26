@@ -90,7 +90,7 @@ def guard_text(seat):
     return text
 
 
-# A plan names a model family (`opus`, `terra`, `gemini-pro`) and the engine
+# A plan names a model family (`opus`, `terra`, `neon`) and the engine
 # picks the newest member from the harness's own catalog at prepare time, so
 # a release needs no code change here. The resolved id is frozen in the plan
 # and the receipt; a version number in the name pins it instead.
@@ -125,8 +125,9 @@ def newest_in_family(family, slugs):
     A slug is in the family when every family word is one of its words.
     Among those, the members with the fewest words win, so `terra` means
     `gpt-5.6-terra` and not a later `gpt-6-terra-mini`. Two different word
-    sets left tied are ambiguous, as `gemini` is between Flash and Pro, and
-    the refusal names both. Inside the family the highest version wins.
+    sets left tied are ambiguous, as `gemini` is across Neon, Carbon, Argon,
+    Hydrogen and Flash, and the refusal names them. Inside the family the
+    highest version wins.
     """
     wanted = set(_words(family))
     members = [s for s in slugs if wanted <= set(_words(s))]

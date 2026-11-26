@@ -86,10 +86,12 @@ class RunTests(unittest.TestCase):
             "e": {"r001": {"status": "quota", "model": "gpt-6.1-terra"},
                   "r002": {"status": "answered", "model": "gpt-6.1-terra"}},
             # An Antigravity slug carries the turn's effort, which is not the model.
-            "f": {"r001": {"status": "answered", "model": "gemini-4-argon-medium"}},
+            "f": {"r001": {"status": "answered", "model": "gemini-4-argon-medium"},
+                  "r002": {"status": "answered", "model": "gemini-4-neon-xhigh"}},
         }
         lines, unnamed = export.credits(plan_, receipts)
         self.assertEqual(lines, ["Assisted-by: Antigravity (gemini-4-argon)",
+                                 "Assisted-by: Antigravity (gemini-4-neon)",
                                  "Assisted-by: Claude Code (claude-fable-5-2)",
                                  "Assisted-by: Codex (gpt-6.1-terra)"])
         self.assertEqual(unnamed, ["d"])

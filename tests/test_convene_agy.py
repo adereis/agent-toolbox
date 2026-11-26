@@ -17,12 +17,12 @@ class AntigravityTests(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox(self)
         (self.box.home / ".gemini").mkdir(exist_ok=True)
-        for name in ("oauth_creds.json", "google_accounts.json", "settings.json", "installation_id"):
+        for name in ("oauth_creds.json", "google_accounts.json", "installation_id"):
             (self.box.home / ".gemini" / name).write_text("{}")
 
     def prepare(self, **fields):
         fields.setdefault("seats", [{"id": "g", "persona": "quinn-t-shun", "harness": "agy",
-                                     "model": "gemini-3.8-flash", "effort": "low",
+                                     "model": "gemini-4-hydrogen", "effort": "low",
                                      "tools": "write", "isolation": "none"}])
         fields.setdefault("workspace", "none")
         root, frozen = plan.prepare(self.box.plan(**fields), project_root=self.box.project,
@@ -32,34 +32,57 @@ class AntigravityTests(unittest.TestCase):
     def test_resolve_takes_the_effort_variant_and_marks_compaction_detected(self):
         root, frozen = self.prepare()
         seat = frozen["seats"][0]
-        self.assertEqual(seat["model"], "gemini-3.8-flash-low")
+        self.assertEqual(seat["model"], "gemini-4-hydrogen-low")
         self.assertEqual(seat["compaction"], "detected")
         self.assertIsNone(seat["context_window"])
+        # Display-like spellings normalize to the catalog's hyphenated base,
+        # and an explicit effort-suffixed slug carries its own effort.
+        for said, effort, expected in (("Gemini-4 Neon", "xhigh", ("gemini-4-neon-xhigh", "xhigh")),
+                                       ("Gemini 4 Carbon", "medium", ("gemini-4-carbon-medium", "medium")),
+                                       ("gemini-4-argon-low", "high", ("gemini-4-argon-low", "low"))):
+            with self.subTest(model=said):
+                _, got = self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun", "harness": "agy",
+                                              "model": said, "effort": effort, "tools": "write",
+                                              "isolation": "none"}])
+                self.assertEqual((got["seats"][0]["model"], got["seats"][0]["effort"]), expected)
         with self.assertRaisesRegex(ValueError, "does not list 'gemini-9'"):
             self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun", "harness": "agy",
                                  "model": "gemini-9", "effort": "low", "tools": "write",
                                  "isolation": "none"}])
 
     def test_a_family_resolves_to_its_newest_version_at_the_seat_effort(self):
-        """The default is `gemini-pro`; the plan's effort completes the slug."""
+        """The default is `neon`; each Gemini 4 family and `flash` resolve cleanly."""
         def seat(model, effort):
             return [{"id": "g", "persona": "quinn-t-shun", "harness": "agy", "model": model,
                      "effort": effort, "tools": "write", "isolation": "none"}]
-        root, frozen = self.prepare(seats=seat("flash", "low"))
-        self.assertEqual(frozen["seats"][0]["model"], "gemini-3.8-flash-low")
-        self.assertEqual(frozen["seats"][0]["model_requested"], "flash")
+        for family, effort, expected in (("neon", "xhigh", "gemini-4-neon-xhigh"),
+                                         ("carbon", "medium", "gemini-4-carbon-medium"),
+                                         ("hydrogen", "low", "gemini-4-hydrogen-low"),
+                                         ("argon", "high", "gemini-4-argon-high"),
+                                         ("flash", "low", "gemini-3.8-flash-low")):
+            with self.subTest(family=family):
+                _, frozen = self.prepare(seats=seat(family, effort))
+                self.assertEqual(frozen["seats"][0]["model"], expected)
+                self.assertEqual(frozen["seats"][0]["model_requested"], family)
         root, frozen = self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun",
                                             "harness": "agy", "tools": "write",
                                             "isolation": "none"}], model=None)
-        self.assertEqual(frozen["seats"][0]["model"], "gemini-3.1-pro-high")
-        # Pro has no medium; the refusal names the efforts it has.
-        with self.assertRaisesRegex(ValueError, "gemini-3.1-pro at efforts high, low, not 'medium'"):
-            self.prepare(seats=seat("gemini-pro", "medium"))
-        with self.assertRaisesRegex(ValueError, r"more than one family \(gemini-flash, gemini-pro\)"):
+        self.assertEqual(frozen["seats"][0]["model"], "gemini-4-neon-high")
+        # Carbon has no xhigh; the refusal names the efforts it has.
+        with self.assertRaisesRegex(ValueError, "gemini-4-carbon at efforts high, low, medium, not 'xhigh'"):
+            self.prepare(seats=seat("carbon", "xhigh"))
+        # Orchestrator rows combine two models and must not answer `gemini-pro`
+        # or run under a single-model receipt.
+        with self.assertRaisesRegex(ValueError, "does not list 'gemini-pro'"):
+            self.prepare(seats=seat("gemini-pro", "high"))
+        with self.assertRaisesRegex(ValueError, "two-model planner and executor"):
+            self.prepare(seats=seat("gemini-pro-orchestrator", "high"))
+        with self.assertRaisesRegex(ValueError, r"more than one family \(gemini-argon, gemini-carbon, "
+                                                r"gemini-flash, gemini-hydrogen, gemini-neon\)"):
             self.prepare(seats=seat("gemini", "low"))
         with patch.object(type(harnesses.get("agy")), "models", return_value=None):
             with self.assertRaisesRegex(ValueError, "is a family.*name an exact slug"):
-                self.prepare(seats=seat("gemini-pro", "high"))
+                self.prepare(seats=seat("neon", "high"))
 
     def test_only_write_tools_and_no_private_home(self):
         # Inherited from the plan's default, as a review panel writes it for
@@ -97,7 +120,8 @@ class AntigravityTests(unittest.TestCase):
         self.assertEqual(why, "done")
         got = read(root / "records/g/r001/receipt.json")
         self.assertEqual(got["status"], "answered", got.get("error"))
-        self.assertEqual(got["model"], "gemini-3.8-flash-low")
+        self.assertEqual(got["model"], "gemini-4-hydrogen-low")
+        self.assertEqual(got["model_evidence"], "init.model in the stream")
         self.assertEqual(got["tool_calls"], 0)
         self.assertIn("audited", got["filesystem"])
         argv = read(root / "records/g/r001/launch.json")["argv"]
@@ -110,13 +134,24 @@ class AntigravityTests(unittest.TestCase):
 
     def test_audit_catches_paths_and_web_outside_the_policy(self):
         for scenario, message in (("path-violation", "outside the declared workspace"),
-                                  ("web", "network tool"), ("mismatch", "served 'gemini-3.1-pro-high'")):
+                                  ("web", "network tool"), ("mismatch", "served 'gemini-4-neon-high'")):
             with self.subTest(scenario=scenario):
                 root, _ = self.prepare(brief={"text": f"[[stub:{scenario}]] Review."})
                 round_.run(root)
                 got = read(root / "records/g/r001/receipt.json")
                 self.assertEqual(got["status"], "failed")
                 self.assertIn(message, got["error"])
+        harness = harnesses.get("agy")
+        record = self.box.root / "audit-record"
+        write(record / "launch.json", {"cwd": str(self.box.project)})
+        for tool, message in (("call_mcp_tool", "MCP tool"), ("read_resource", "MCP tool"),
+                              ("run_workflow", "delegation"), ("swarm", "delegation")):
+            with self.subTest(tool=tool), self.assertRaisesRegex(RuntimeError, message):
+                harness._audit({"tools": "write", "grants": []}, record,
+                               [{"name": tool, "parameters": {}}])
+        with self.assertRaisesRegex(RuntimeError, "outside the declared workspace"):
+            harness._audit({"tools": "write", "grants": []}, record,
+                           [{"name": "find_by_name", "parameters": {"SearchDirectory": "/etc"}}])
         root, _ = self.prepare(brief={"text": "[[stub:tools]] Review."})
         round_.run(root)
         self.assertEqual(read(root / "records/g/r001/receipt.json")["tools_used"], ["read_file"])

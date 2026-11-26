@@ -100,11 +100,11 @@ ASK_HELP = """\
 Ask one seat a question and print its answer, the way a subagent answers.
 
   convene ask codex/sol "Is this retry loop bounded?"
-  convene ask agy/gemini-pro - < question.md
+  convene ask agy/carbon - < question.md
   convene ask --to 2026-11-15-ask-is-this-retry-loop-bounded "And on timeout?"
 
 The seat is HARNESS or HARNESS/MODEL; a model is named by its family
-(sol, terra, opus, gemini-pro) and resolves to the newest version that
+(sol, terra, opus, neon, carbon) and resolves to the newest version that
 harness lists, frozen for every later turn. QUESTION `-` reads standard
 input.
 

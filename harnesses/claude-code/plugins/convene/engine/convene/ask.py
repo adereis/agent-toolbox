@@ -45,10 +45,12 @@ def start(question, seat_spec, *, project=None, persona=None, tools=None, grants
         raise ValueError("the question is empty")
     harness, model = parse_seat(seat_spec)
     seat = {"id": harness, "persona": persona or plan_.ASK_PERSONA}
+    if tools is not None:
+        seat["tools"] = tools
     supplied = {"schema": 1, "kind": "ask", "title": title_of(question), "rounds": 1,
                 "harness": harness, "model": model, "brief": {"text": question},
                 "seats": [seat]}
-    for key, value in (("tools", tools), ("effort", effort), ("workspace", workspace)):
+    for key, value in (("effort", effort), ("workspace", workspace)):
         if value is not None:
             supplied[key] = value
     if grants:

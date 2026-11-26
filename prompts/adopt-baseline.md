@@ -94,7 +94,7 @@ therefore needs a harness section in `GEMINI.md` that says where the id is:
 
 ```markdown
 ## Git (Antigravity)
-* Credit yourself as `Assisted-by: Antigravity (<model-id>)`. Antigravity names your model only by its display name. Find that name in `agy models`, which pairs each display name with its slug, and credit the slug without its trailing effort (`-low`, `-medium`, `-high`). If the lookup fails, omit the model-specific trailer and say so. Antigravity documents no session-link trailer, so add none.
+* Credit yourself as `Assisted-by: Antigravity (<model-id>)`. Antigravity names your model only by its display name. Find that name in `agy models`, which pairs each display name with its slug, and credit the slug without its trailing effort (`-low`, `-medium`, `-high`, `-xhigh`, `-max`). If the lookup fails, omit the model-specific trailer and say so. Antigravity documents no session-link trailer, so add none.
 ```
 
 ## Reconcile

@@ -18,15 +18,15 @@ import subprocess
 from pathlib import Path
 
 from convene import quota
-from convene.harnesses import (Capabilities, Harness, families, granted, guard_text,
+from convene.harnesses import (Capabilities, Harness, _tokens, families, granted, guard_text,
                                is_family, newest_in_family)
 from convene.storage import read, rows
 
 TRANSCRIPT = "antigravity-cli/brain/{sid}/.system_generated/logs/transcript_full.jsonl"
 DONE = ("SUCCESS", "COMPLETED", "DONE")
 FORBIDDEN_WEB = re.compile(r"browser|search_web|web_search|google_web_search|read_url|fetch_url", re.I)
-FORBIDDEN_MCP = re.compile(r"^mcp|mcp__", re.I)
-FORBIDDEN_DELEGATION = re.compile(r"invoke_subagent|send_message|schedule", re.I)
+FORBIDDEN_MCP = re.compile(r"^mcp|mcp__|call_mcp_tool|^(read|list)_resources?$", re.I)
+FORBIDDEN_DELEGATION = re.compile(r"invoke_subagent|run_workflow|^swarm$|send_message|schedule", re.I)
 
 
 class Antigravity(Harness):
@@ -35,9 +35,9 @@ class Antigravity(Harness):
     home_name = ".gemini"
     # What a seat gets when the plan names no model: a family, never a
     # version. The plan's default effort (high) completes the slug.
-    default_model = "gemini-pro"
+    default_model = "neon"
     home_variable = ""  # nothing relocates it; only the jail can give it a private home
-    efforts = ("low", "medium", "high")
+    efforts = ("low", "medium", "high", "xhigh", "max")
     capabilities = Capabilities(resume=True, fork=False, json_schema=False,
                                 system_prompt=False, window_pinned=False)
     tool_sets = ("write",)
@@ -48,7 +48,14 @@ class Antigravity(Harness):
     reserved = {
         "--model": (None, "set model on the seat"), "--effort": (None, "set effort on the seat"),
         "--conversation": (None, "the engine owns sessions"),
+        "--resume": (None, "the engine owns sessions"), "-r": (None, "the engine owns sessions"),
+        "--continue": (None, "the engine owns sessions"), "-c": (None, "the engine owns sessions"),
         "--print": (None, "the engine owns the launch mode"), "-p": (None, "the engine owns the launch mode"),
+        "--prompt": (None, "the engine owns the launch mode"),
+        "--prompt-interactive": (None, "the engine owns the launch mode"),
+        "-i": (None, "the engine owns the launch mode"),
+        "--remote-agent": (None, "the engine owns the launch mode"),
+        "--remote-control": (None, "the engine owns the launch mode"),
         "--output-format": (None, "the engine owns the stream"),
         "--input-format": (None, "the engine owns the stream"),
     }
@@ -70,32 +77,44 @@ class Antigravity(Harness):
             return None
         if result.returncode:
             return None
-        return [line.split()[0] for line in result.stdout.splitlines()
-                if line.strip() and not line.startswith(("Fetching", " "))]
+        out = []
+        for raw in result.stdout.split("\n"):
+            line = raw.rsplit("\r", 1)[-1]
+            if line.strip() and not line.startswith(("Fetching", " ")):
+                out.append(line.split()[0])
+        return out
 
     def resolve(self, model, effort, environ=None):
         if effort not in self.efforts:
             raise ValueError(f"agy effort must be one of {', '.join(self.efforts)}: {effort!r}")
-        model = str(model).strip().lower()
+        model = "-".join(_tokens(model))
+        if not model:
+            raise ValueError("agy model must not be empty")
+        if "orchestrator" in model:
+            raise ValueError(f"agy model {model!r} runs a two-model planner and executor, "
+                             "so its receipt cannot name one served model; name a model "
+                             "family such as neon, carbon, hydrogen or argon")
         available = self.models()
         out = {"model": model, "effort": effort, "context_window": None,
-               "model_evidence": "result.model in the stream"}
+               "model_evidence": "stream init or result model"}
         if available is None:
             if is_family(model):
                 raise ValueError(f"agy model {model!r} is a family, and resolving it needs "
                                  "`agy models`, which did not answer; name an exact slug")
             out["catalog"] = "agy models did not answer; the model is taken as written"
             return out
-        # A slug carries its effort as a suffix (`gemini-3.1-pro-high`); the
+        # A slug carries its effort as a suffix (`gemini-4-neon-high`); the
         # family is resolved on the model with the suffix taken off.
+        # Orchestrator rows combine a planner and an executor, never one model.
+        single = [s for s in available if "orchestrator" not in s]
         suffix = re.compile(r"-(" + "|".join(self.efforts) + r")$")
-        bases = sorted({suffix.sub("", s) for s in available})
-        if model not in available and is_family(model):
+        bases = sorted({suffix.sub("", s) for s in single})
+        if model not in single and is_family(model):
             model = newest_in_family(model, bases) or model
-        if model not in available and f"{model}-{effort}" in available:
+        if model not in single and f"{model}-{effort}" in single:
             model = f"{model}-{effort}"
-        if model not in available:
-            offered = sorted(m.group(1) for s in available
+        if model not in single:
+            offered = sorted(m.group(1) for s in single
                              if (m := suffix.search(s)) and suffix.sub("", s) == model)
             if offered:
                 raise ValueError(f"agy offers {model} at efforts {', '.join(offered)}, "
@@ -103,7 +122,9 @@ class Antigravity(Harness):
             raise ValueError(f"agy does not list {model!r}; it offers the families "
                              f"{', '.join(families(bases))}, which resolve to their newest "
                              "version, or an exact slug from `agy models`")
-        out.update(model=model, catalog="agy models")
+        if m := suffix.search(model):
+            effort = m.group(1)
+        out.update(model=model, effort=effort, catalog="agy models")
         return out
 
     def prepare_home(self, home):
@@ -111,8 +132,9 @@ class Antigravity(Harness):
 
     def credential_files(self, real_home):
         real_home = Path(real_home)
-        return [real_home / name for name in ("oauth_creds.json", "google_accounts.json",
-                                              "settings.json", "installation_id")]
+        optional = [real_home / name for name in ("google_accounts.json", "installation_id")
+                    if (real_home / name).exists()]
+        return [real_home / "oauth_creds.json", *optional]
 
     def credential_env(self, real_home, environ=None):
         if not (Path(real_home) / "oauth_creds.json").exists():
@@ -154,7 +176,8 @@ class Antigravity(Harness):
         record = Path(record)
         stream = rows(record / "events.jsonl")
         results = [r["result"] for r in stream if r.get("event") == "result"]
-        ids = {r["conversation_id"] for r in stream if r.get("conversation_id")}
+        ids = {cid for r in stream
+               if (cid := r.get("conversation_id") or (r.get("result") or {}).get("conversation_id"))}
         if len(results) != 1 or len(ids) != 1:
             raise RuntimeError("agy has no unique completed result")
         result = results[0]
@@ -164,6 +187,7 @@ class Antigravity(Harness):
         sid = ids.pop()
         if expected_session and sid != expected_session:
             raise RuntimeError(f"resume landed in conversation {sid}, not {expected_session}")
+        evidence = "result.model in the stream" if result.get("model") else "init.model in the stream"
         model = result.get("model") or next(
             (r.get("init", {}).get("model") for r in stream if r.get("event") == "init"), None)
         if model != seat["model"]:
@@ -184,7 +208,7 @@ class Antigravity(Harness):
             raise RuntimeError("empty completed answer")
         return {
             "session_id": sid, "model": model, "requested_model": seat["model"],
-            "model_evidence": "result.model in the stream", "effort": seat["effort"],
+            "model_evidence": evidence, "effort": seat["effort"],
             "effort_evidence": "CLI selection", "usage": usage, "tool_calls": len(calls),
             "tools_used": sorted({c["name"] for c in calls}),
             "native_transcripts": [str(paths[0])], "answer": answer,
@@ -208,7 +232,9 @@ class Antigravity(Harness):
                 raise RuntimeError(f"network tool use violates the declared policy: {name}")
             params = call["parameters"] if isinstance(call["parameters"], dict) else {}
             for key, value in params.items():
-                if isinstance(value, str) and ("path" in key.lower() or "file" in key.lower()):
+                if isinstance(value, str) and (
+                        any(w in key.lower() for w in ("path", "file", "directory"))
+                        or key.lower() == "cwd"):
                     path = Path(value).expanduser()
                     if not path.is_absolute():
                         if not cwd:

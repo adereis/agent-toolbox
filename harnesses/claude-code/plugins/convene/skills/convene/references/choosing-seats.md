@@ -22,7 +22,7 @@ that is not the one you are running on. Every seat's served model is
 verified from the harness's own evidence and stamped on its receipt; a
 mismatch fails the seat rather than passing quietly. Name a model by
 its family unless the user asked for a version: `opus`, `fable`, `terra`,
-`sol`, `gemini-pro`, `flash`. The engine resolves a family to the newest
+`sol`, `neon`, `carbon`, `hydrogen`, `argon`, `flash`. The engine resolves a family to the newest
 version that harness lists, so a plan never goes stale when a model ships.
 A version such as `opus-5.5` or `gpt-5.6-terra` pins the seat to it. A
 name the catalog cannot place is refused, and the refusal lists the

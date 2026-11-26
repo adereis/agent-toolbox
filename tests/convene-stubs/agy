@@ -10,9 +10,28 @@ if args == ["--version"]:
     print("1.2.7")
     sys.exit(0)
 if args == ["models"]:
-    print("Fetching available models...\ngemini-3.8-flash-high\tGemini 3.8 Flash (High)\n"
-          "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\ngemini-3.7-flash-low\tGemini 3.7 Flash (Low)\n"
-          "gemini-3.1-pro-high\tGemini 3.1 Pro (High)\ngemini-3.1-pro-low\tGemini 3.1 Pro (Low)")
+    print("\r⠋ Fetching available models...\r⠙ Fetching available models...\r"
+          "gemini-4-neon-high\tGemini 4 Neon (High)\n"
+          "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n"
+          "gemini-4-neon-medium\tGemini 4 Neon (Medium)\n"
+          "gemini-4-neon-low\tGemini 4 Neon (Low)\n"
+          "gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n"
+          "gemini-4-carbon-high\tGemini 4 Carbon (High)\n"
+          "gemini-4-carbon-low\tGemini 4 Carbon (Low)\n"
+          "gemini-4-argon-medium\tGemini 4 Argon (Medium)\n"
+          "gemini-4-argon-high\tGemini 4 Argon (High)\n"
+          "gemini-4-argon-low\tGemini 4 Argon (Low)\n"
+          "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n"
+          "gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n"
+          "gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\n"
+          "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n"
+          "gemini-pro-orchestrator-neon\tOrchestrator (Neon)\n"
+          "gemini-pro-orchestrator\tOrchestrator (Carbon)\n"
+          "gemini-pro-orchestrator-argon\tOrchestrator (Argon)\n"
+          "gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n"
+          "gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)\n"
+          "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n"
+          "gemini-3.7-flash-low\tGemini 3.7 Flash (Low)")
     sys.exit(0)
 if "--model" in args and args[args.index("--model") + 1] == "bogus-model-xyz":
     print("Error: model 'bogus-model-xyz' not recognized. Available models: gemini-3.8-flash-low", file=sys.stderr)
@@ -33,7 +52,7 @@ def emit(row):
     sys.stdout.write(json.dumps(row) + "\n")
     sys.stdout.flush()
 
-served = "gemini-3.1-pro-high" if scenario == "mismatch" else model
+served = "gemini-4-neon-high" if scenario == "mismatch" else model
 emit({"event": "init", "conversation_id": sid, "init": {"model": served}})
 directory = os.path.join(home, "antigravity-cli", "brain", sid, ".system_generated", "logs")
 os.makedirs(directory, exist_ok=True)
@@ -60,6 +79,6 @@ if asked:
     os.makedirs("outbox", exist_ok=True)
     with open(os.path.join("outbox", asked.group(1)), "w") as made:
         made.write(f"Deliverable {asked.group(1)} from agy.\n")
-emit({"event": "result", "conversation_id": sid, "result": {"status": "SUCCESS", "model": served,
+emit({"event": "result", "result": {"conversation_id": sid, "status": "SUCCESS",
       "response": text, "usage": {"input_tokens": 900, "output_tokens": 120, "thinking_tokens": 30,
                                   "cache_read_tokens": 0}}})

@@ -18,7 +18,7 @@ jobs = 1                      # seats in parallel; 1 because seats on one
 # Seat defaults. `strongest` picks enforced (bwrap, Linux), then
 # private-home, then none; the resolved tier is frozen and stamped on
 # every receipt.
-harness = "claude"            # claude | codex
+harness = "claude"            # claude | codex | agy
 model = "opus"                # a family resolves to its newest version; a version pins
 effort = "high"
 tools = "read"                # none | read | write | research
