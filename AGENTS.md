@@ -231,9 +231,10 @@ from the command line through `plan.freeze` rather than a plan file, and
 played one round per message. A follow-up is the next round's chair note,
 filed under the run lock with the budget raised by one, and the seat
 resumes its own session, so the served-model pin and every receipt rule
-apply unchanged. Keep it one seat with no phases, materials, judge or
-synthesizer; a plan that wants more is a room. Its workspace defaults to
-`repo-ro` only in a git checkout, and `prepare` refuses any `repo-ro`
+apply unchanged. Keep it one seat with no phases, judge or synthesizer; a plan that wants
+more is a room. `--file` stages read-only materials into `materials/` and
+`--out` collects a deliverable through `outbox/` (binary-safe on the board
+and in exports). Its workspace defaults to `repo-ro` only in a git checkout, and `prepare` refuses any `repo-ro`
 seat whose project root is the home directory or above it, because an
 ask may start anywhere. The `ask` skill is model-invocable on purpose,
 and so is the operator skill; the commands stay user-typed. The Codex

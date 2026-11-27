@@ -10,6 +10,7 @@ what the seats wrote.
 
 from __future__ import annotations
 
+import mimetypes
 import re
 import shutil
 from pathlib import Path
@@ -41,13 +42,35 @@ def acting(plan, n):
     return every if not named else [s for s in every if s in named]
 
 
-def deliverable(plan, n):
+def deliverable(plan, n, root=None):
+    if root is not None:
+        sidecar = Path(root) / "chair" / f"r{n:03d}.deliverable"
+        if sidecar.exists():
+            name = sidecar.read_text(encoding="utf-8").strip()
+            if name:
+                return name
     return phase_for(plan, n).get("deliverable")
 
 
-def declared_files(plan):
+def declared_files(plan, root=None, n=None):
     """Every file any phase asks for: a late correction still has a home."""
-    return sorted({p["deliverable"] for p in plan["phases"] if p.get("deliverable")})
+    names = {p["deliverable"] for p in plan["phases"] if p.get("deliverable")}
+    if root is not None and n is not None:
+        extra = deliverable(plan, n, root)
+        if extra:
+            names.add(extra)
+    return sorted(names)
+
+
+def _is_binary(raw):
+    """Whether raw bytes are binary rather than UTF-8 text."""
+    if b"\x00" in raw:
+        return True
+    try:
+        raw.decode("utf-8")
+        return False
+    except UnicodeDecodeError:
+        return True
 
 
 def board_order(seats, n):
@@ -117,12 +140,19 @@ def compose_digest(root, plan, n):
         included[name] = digest(post)
         folder = Path(root) / "board" / "made" / name / f"r{n:03d}"
         for file in sorted(folder.iterdir()) if folder.is_dir() else []:
-            body = file.read_text(encoding="utf-8", errors="replace").strip()
+            raw = file.read_bytes()
+            sha = digest(file)
             text += f"### {file.name}\n\n"
-            text += (f"```\n{body}\n```\n\n" if file.suffix in (".patch", ".diff") else body + "\n\n")
-            made.setdefault(name, {})[file.name] = digest(file)
+            if _is_binary(raw):
+                mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+                rel = f"board/made/{name}/r{n:03d}/{file.name}"
+                text += f"Binary file ({mime}, {len(raw)} bytes, sha256 `{sha[:12]}`, at `{rel}`).\n\n"
+            else:
+                body = raw.decode("utf-8").strip()
+                text += (f"```\n{body}\n```\n\n" if file.suffix in (".patch", ".diff") else body + "\n\n")
+            made.setdefault(name, {})[file.name] = sha
     absent = [s for s in acting(plan, n) if s not in included]
-    asked = deliverable(plan, n)
+    asked = deliverable(plan, n, root)
     unmade = [s for s in included if asked and asked not in made.get(s, {})]
     missing = []
     if absent:
@@ -145,8 +175,8 @@ def collect_made(root, plan, seat, n):
     """Move the seat's declared files out of its outbox, and capture its worktree."""
     name = seat["id"]
     outbox = runs.seat_work(root, plan, name) / "outbox"
-    asked = deliverable(plan, n)
-    for file in declared_files(plan):
+    asked = deliverable(plan, n, root)
+    for file in declared_files(plan, root, n):
         written = outbox / file
         if not written.exists() or not written.read_bytes().strip():
             if file == asked:
@@ -193,7 +223,7 @@ def promote(root, n):
     (out / "digest.md").write_text(text, encoding="utf-8")
     write(out / "digest.json", {"round": n, "order": board_order(plan["seats"], n),
                                 "posts": included, "made": made, "absent": absent,
-                                "deliverable": deliverable(plan, n), "unmade": unmade,
+                                "deliverable": deliverable(plan, n, root), "unmade": unmade,
                                 "chair_note": chair_note(root, n) is not None,
                                 "digest_sha256": digest(out / "digest.md")})
     signal = convergence(root, plan, n)
@@ -202,7 +232,7 @@ def promote(root, n):
     event(root, round=n, event="convergence", novelty=signal["novelty"],
           closing=signal["closing"], converged=signal["converged"], reason=signal["reason"])
     return {"posted": sorted(included), "absent": absent, "made": made,
-            "deliverable": deliverable(plan, n), "unmade": unmade,
+            "deliverable": deliverable(plan, n, root), "unmade": unmade,
             "convergence": {k: signal[k] for k in ("novelty", "closing", "converged", "reason")}}
 
 

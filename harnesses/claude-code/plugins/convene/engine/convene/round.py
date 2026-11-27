@@ -49,7 +49,8 @@ def turn_prompt(root, plan, seat, n, *, cold=False):
     phase = board.phase_for(plan, n)
     start = (runs.seat_work(root, plan, name) / "START.md").read_text(encoding="utf-8")
     if plan["kind"] == "ask":
-        return _ask_prompt(root, start, n, cold=cold)
+        return _ask_prompt(root, start, n, cold=cold,
+                           deliverable=board.deliverable(plan, n, root))
     first = next((r for r in range(1, n + 1) if name in board.acting(plan, r)), n)
     if n == 1:
         text = start + "\nNobody has posted yet. Post now."
@@ -99,7 +100,7 @@ def turn_prompt(root, plan, seat, n, *, cold=False):
     return text + "\n"
 
 
-def _ask_prompt(root, start, n, *, cold):
+def _ask_prompt(root, start, n, *, cold, deliverable=None):
     """An ask's turn: the question, then each follow-up as the asker wrote it.
 
     A follow-up is the chair note `convene ask --to` filed for its round,
@@ -108,8 +109,11 @@ def _ask_prompt(root, start, n, *, cold):
     reads the earlier exchange from the boards, where each digest carries
     the follow-up that opened its round beside the answer.
     """
+    extra = (f"\nWrite the requested output file to outbox/{deliverable}. "
+             "Your final message is a brief note describing what you produced.\n"
+             if deliverable else "")
     if n == 1:
-        return start + "\nAnswer now.\n"
+        return start + extra + "\nAnswer now.\n"
     note = board.chair_note(root, n)
     if not note:
         raise RuntimeError(f"round {n} of an ask has no follow-up on file; "
@@ -118,8 +122,8 @@ def _ask_prompt(root, start, n, *, cold):
         return (start + "\nThis conversation began earlier, but your session could not be "
                 f"resumed. The exchange so far is under board/, the latest in "
                 f"board/round-{n - 1:03d}/digest.md; read it, then answer the follow-up "
-                f"below.\n\nThe follow-up:\n\n{note}\n")
-    return f"A follow-up from the same asker:\n\n{note}\n"
+                f"below.\n\nThe follow-up:\n\n{note}\n" + extra)
+    return f"A follow-up from the same asker:\n\n{note}\n" + extra
 
 
 def open_round(root, plan, n):

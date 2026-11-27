@@ -21,7 +21,7 @@ annotated template is `templates/panel.toml`.
 | `workspace` | `none` (`repo-ro` for a panel) | seat default: `none`, `repo-ro`, `worktree`, a private clone of the repository (needs `tools = "write"`) |
 | `compaction` | `forbid` | `forbid` pins the whole context window; `allow` lets the harness compact |
 | `persona` | none | seat default persona id |
-| `grants` | `[]` | doors opened for every seat: `web`, `mcp`, `settings`, `instructions`, `hooks` |
+| `grants` | `[]` | doors opened for every seat: `web`, `mcp`, `settings`, `instructions`, `hooks`, `images` |
 | `per_harness` | 2 | seats of one harness running at once; the cap that protects a shared quota |
 | `claude_args`, `codex_args`, `agy_args` | `[]` | raw arguments appended to that harness's command line |
 | `env` | `[]` | operator environment variable names passed through to seats |

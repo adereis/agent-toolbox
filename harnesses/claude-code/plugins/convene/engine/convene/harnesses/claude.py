@@ -101,7 +101,8 @@ class Claude(Harness):
     home_variable = "CLAUDE_CONFIG_DIR"
     efforts = ("low", "medium", "high", "xhigh", "max")
     capabilities = Capabilities(resume=True, fork=True, json_schema=True,
-                                system_prompt=True, window_pinned=True)
+                                system_prompt=True, window_pinned=True,
+                                image_generation=False)
     reserved = {
         "--mcp-config": ("mcp", "grant mcp on the seat; the config then loads beside the "
                                 "account's servers"),

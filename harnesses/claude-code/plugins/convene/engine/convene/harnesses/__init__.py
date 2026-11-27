@@ -32,6 +32,8 @@ GRANTS = {
     "instructions": "project instruction files (Claude: project setting sources; Codex: "
                     "AGENTS.md and execpolicy rules)",
     "hooks": "lifecycle hooks (Claude only; Codex has none)",
+    "images": "image generation tools (Antigravity: generate_image; Codex: drops "
+              "features.image_generation=false; Claude Code has no native image generator)",
 }
 
 # What reaches a seat from the operator's environment, and nothing else.
@@ -49,6 +51,7 @@ class Capabilities:
     json_schema: bool
     system_prompt: bool
     window_pinned: bool  # whether compaction can be prevented, not only detected
+    image_generation: bool = False
 
 
 def base_environment(environ=None, extra=()):

@@ -27,6 +27,7 @@ DONE = ("SUCCESS", "COMPLETED", "DONE")
 FORBIDDEN_WEB = re.compile(r"browser|search_web|web_search|google_web_search|read_url|fetch_url", re.I)
 FORBIDDEN_MCP = re.compile(r"^mcp|mcp__|call_mcp_tool|^(read|list)_resources?$", re.I)
 FORBIDDEN_DELEGATION = re.compile(r"invoke_subagent|run_workflow|^swarm$|send_message|schedule", re.I)
+FORBIDDEN_IMAGES = re.compile(r"^generate_image$", re.I)
 
 
 class Antigravity(Harness):
@@ -39,7 +40,8 @@ class Antigravity(Harness):
     home_variable = ""  # nothing relocates it; only the jail can give it a private home
     efforts = ("low", "medium", "high", "xhigh", "max")
     capabilities = Capabilities(resume=True, fork=False, json_schema=False,
-                                system_prompt=False, window_pinned=False)
+                                system_prompt=False, window_pinned=False,
+                                image_generation=True)
     tool_sets = ("write",)
     # Its token lives in the login keyring, reached over the session bus.
     # The jail proxies this one name in, which still exposes every secret
@@ -222,12 +224,21 @@ class Antigravity(Harness):
         cwd = attestation.get("chdir") or launch.get("cwd")
         allowed = [Path(os.path.normpath(p)) for p in
                    (cwd, attestation.get("repository_read_only")) if p]
+        # `generate_image` writes into the seat's own brain directory inside
+        # its private home before the seat copies it to `outbox/`; allow
+        # reading from that isolated brain dir when `images` is granted.
+        if (granted(seat, "images") and attestation.get("tier") != "none"
+                and attestation.get("harness_home")):
+            allowed.append(Path(os.path.normpath(attestation["harness_home"]))
+                           / "antigravity-cli" / "brain")
         for call in calls:
             name = call["name"]
             if FORBIDDEN_DELEGATION.search(name):
                 raise RuntimeError(f"delegation or messaging tool reached the seat: {name}")
             if FORBIDDEN_MCP.search(name) and not granted(seat, "mcp"):
                 raise RuntimeError(f"an MCP tool reached the seat: {name}")
+            if FORBIDDEN_IMAGES.search(name) and not granted(seat, "images"):
+                raise RuntimeError(f"image generation tool reached the seat without the images grant: {name}")
             if FORBIDDEN_WEB.search(name) and not (granted(seat, "web") or seat["tools"] == "research"):
                 raise RuntimeError(f"network tool use violates the declared policy: {name}")
             params = call["parameters"] if isinstance(call["parameters"], dict) else {}

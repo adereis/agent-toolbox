@@ -12,10 +12,52 @@ the receipts and their red flags.
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 from convene import board, harnesses, plan as plan_, round as round_, runs
-from convene.storage import lock, read
+from convene.storage import digest, lock, read, safe_name
 
 TITLE_LENGTH = 60
+
+
+def _stage_files(files):
+    """Normalize `--file` paths to material entries, disambiguating duplicate names."""
+    seen, entries = {}, []
+    for raw in files or ():
+        physical = Path(raw).expanduser().resolve()
+        name = safe_name(physical.name)
+        count = seen.get(name, 0) + 1
+        seen[name] = count
+        staged = name if count == 1 else f"{count}-{name}"
+        entries.append({"path": staged, "source": str(physical)})
+    return entries
+
+
+def _check_out(out):
+    """Validate `--out PATH` before spending tokens; returns (resolved_path, filename)."""
+    if out is None:
+        return None, None
+    target = Path(out).expanduser().resolve()
+    if target.exists():
+        raise ValueError(f"output path already exists: {target}")
+    filename = safe_name(target.name)
+    if filename == "changes.patch":
+        raise ValueError("changes.patch is reserved for worktree diffs; pick another --out name")
+    return target, filename
+
+
+def _deliver_out(root, seat_id, n, target, filename):
+    """Copy the seat's made deliverable to `--out PATH`; returns metadata or None."""
+    if target is None:
+        return None
+    made = board.made_path(root, seat_id, n, filename)
+    if not made.exists():
+        return {"path": str(target), "filename": filename, "saved": False}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(made, target)
+    return {"path": str(target), "filename": filename, "saved": True,
+            "bytes": target.stat().st_size, "sha256": digest(target)}
 
 
 def parse_seat(spec):
@@ -39,10 +81,12 @@ def title_of(question):
 
 
 def start(question, seat_spec, *, project=None, persona=None, tools=None, grants=(),
-          workspace=None, effort=None, name=None, timeout=None, environ=None):
+          workspace=None, effort=None, files=(), out=None, name=None, timeout=None,
+          environ=None):
     """Prepare an ask and play its first round; returns the run directory."""
     if not str(question).strip():
         raise ValueError("the question is empty")
+    target, filename = _check_out(out)
     harness, model = parse_seat(seat_spec)
     seat = {"id": harness, "persona": persona or plan_.ASK_PERSONA}
     if tools is not None:
@@ -50,6 +94,12 @@ def start(question, seat_spec, *, project=None, persona=None, tools=None, grants
     supplied = {"schema": 1, "kind": "ask", "title": title_of(question), "rounds": 1,
                 "harness": harness, "model": model, "brief": {"text": question},
                 "seats": [seat]}
+    if filename is not None:
+        supplied["deliverable"] = filename
+        if tools is None:
+            supplied["tools"] = "write"
+    if files:
+        supplied["materials"] = _stage_files(files)
     for key, value in (("effort", effort), ("workspace", workspace)):
         if value is not None:
             supplied[key] = value
@@ -59,17 +109,23 @@ def start(question, seat_spec, *, project=None, persona=None, tools=None, grants
     root, _ = plan_.freeze(supplied, plan_dir=project_root, plan_source="convene ask",
                            project_root=project_root, name=name, environ=environ)
     round_.run_round(root, 1, timeout=timeout)
+    _deliver_out(root, harness, 1, target, filename)
     return root
 
 
-def follow_up(root, message, *, timeout=None):
+def follow_up(root, message, *, out=None, timeout=None):
     """File the next message and play its round on the resumed session."""
     if not str(message).strip():
         raise ValueError("the follow-up is empty")
+    target, filename = _check_out(out)
     root, plan = runs.load(root)
     if plan["kind"] != "ask":
         raise ValueError(f"{plan['name']} is a {plan['kind']}, not an ask; a room takes a "
                          "chair note in chair/rNNN.md before its next round")
+    seat = plan["seats"][0]
+    if filename is not None and seat["tools"] != "write":
+        raise ValueError(f"{plan['name']} was prepared with tools = \"{seat['tools']}\", "
+                         "which cannot write files; start a new ask with --out or --tools write")
     runs.require_environment(root, plan)
     with lock(root / "run.lock"):
         published = board.published_rounds(root)
@@ -82,12 +138,15 @@ def follow_up(root, message, *, timeout=None):
         n = allowed + 1
         note = root / "chair" / f"r{n:03d}.md"
         note.write_text(message.rstrip() + "\n", encoding="utf-8")
+        if filename is not None:
+            (root / "chair" / f"r{n:03d}.deliverable").write_text(filename + "\n", encoding="utf-8")
         board.extend(root, n)
     round_.run_round(root, n, timeout=timeout)
+    _deliver_out(root, seat["id"], n, target, filename)
     return root, n
 
 
-def result(root, n=None):
+def result(root, n=None, *, out=None):
     """What the asker reads: the answer, and the receipt it rests on."""
     root, plan = runs.load(root, verify=False)
     seat = plan["seats"][0]
@@ -99,12 +158,27 @@ def result(root, n=None):
     post = board.post_path(root, seat["id"], n)
     answer = post.read_text(encoding="utf-8") if post.exists() and got.get("status") == "answered" \
         else None
+    asked_file = board.deliverable(plan, n, root)
+    output = None
+    if asked_file:
+        made = board.made_path(root, seat["id"], n, asked_file)
+        if out is not None:
+            target = Path(out).expanduser().resolve()
+            output = ({"path": str(target), "filename": asked_file, "saved": True,
+                       "bytes": target.stat().st_size, "sha256": digest(target)}
+                      if target.exists() and made.exists()
+                      else {"path": str(target), "filename": asked_file, "saved": False})
+        elif made.exists():
+            output = {"path": str(made), "filename": asked_file, "saved": True,
+                      "bytes": made.stat().st_size, "sha256": digest(made)}
+        else:
+            output = {"path": None, "filename": asked_file, "saved": False}
     return {"run": str(root), "name": plan["name"], "round": n, "seat": seat["id"],
             "harness": seat["harness"], "model": harnesses.model_text(seat),
             "persona": board.label(seat), "workspace": seat["workspace"],
             "tools": seat["tools"], "status": got.get("status") or "not run",
-            "answer": answer, "served": got.get("model"), "seconds": got.get("seconds"),
-            "tool_calls": got.get("tool_calls"),
+            "answer": answer, "output": output, "served": got.get("model"),
+            "seconds": got.get("seconds"), "tool_calls": got.get("tool_calls"),
             "tier": (got.get("isolation") or {}).get("tier"),
             "red_flags": got.get("red_flags") or [], "error": got.get("error"),
             "quota_resets_at": got.get("quota_resets_at"), "next": data["next"]}
@@ -116,6 +190,9 @@ def render(data):
     if data["answer"]:
         lines.append(data["answer"].rstrip())
         lines.append("")
+    output = data.get("output")
+    if output and output.get("saved"):
+        lines.append(f"saved: {output['path']} ({output['bytes']} bytes, sha256 {output['sha256'][:12]})")
     receipt = [f"{data['harness']}/{data['model']}", data["persona"],
                f"workspace {data['workspace']}", f"tools {data['tools']}"]
     if data["served"]:
@@ -133,13 +210,21 @@ def render(data):
                      + (f"; resets {data['quota_resets_at']}" if data["quota_resets_at"] else ""))
     if data["error"] and data["status"] != "answered":
         lines.append(f"error: {data['error'][:400]}")
+    if output and not output.get("saved") and data["status"] == "answered":
+        lines.append(f"! {output['filename']} NOT MADE: the seat answered without writing "
+                     f"outbox/{output['filename']}")
     lines += [f"! {flag}" for flag in data["red_flags"]]
     lines.append(f"next: {data['next']}")
     return "\n".join(lines)
 
 
 def exit_code(data):
-    return {"answered": 0, "quota": 3}.get(data["status"], 1)
+    if data["status"] == "answered":
+        output = data.get("output")
+        if output and not output.get("saved"):
+            return 1
+        return 0
+    return 3 if data["status"] == "quota" else 1
 
 
 def read_question(value, stdin):

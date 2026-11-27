@@ -161,6 +161,56 @@ class AskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("cannot confine a seat to tools = \"none\"", text)
 
+    def test_ask_stages_input_files_and_delivers_binary_images_across_rounds(self):
+        (self.box.home / ".config/agent-toolbox/convene.toml").write_text('isolation = "none"\n')
+        (self.box.home / ".gemini").mkdir(exist_ok=True)
+        (self.box.home / ".gemini/oauth_creds.json").write_text("{}")
+        sample = self.box.root / "input.png"
+        sample.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRinput")
+        out1 = self.box.root / "out/diagram.png"
+        out2 = self.box.root / "out/diagram-v2.png"
+        code, text = self.cli("ask", "agy/hydrogen", "--no-repo", "--grant", "images",
+                              "--file", str(sample), "--out", str(out1),
+                              "[[stub:image]] Draw a diagram.", "--name", "q-img")
+        self.assertEqual(code, 0, text)
+        self.assertTrue(out1.is_file())
+        self.assertTrue(out1.read_bytes().startswith(b"\x89PNG"))
+        self.assertIn(f"saved: {out1.resolve()}", text)
+        self.assertIn("! granted on purpose: images", text)
+        root = self.only_run()
+        self.assertIn("materials/input.png", self.prompt(root, "agy", 1))
+        digest_md = (root / "board/rounds/r001/digest.md").read_text(encoding="utf-8")
+        self.assertIn("Binary file (image/png", digest_md)
+        self.assertNotIn("IHDRfake", digest_md)
+        # Follow-up can request a new output file on the same session.
+        code, text = self.cli("ask", "--to", "q-img", "--out", str(out2),
+                              "[[stub:image]] Make it larger.")
+        self.assertEqual(code, 0, text)
+        self.assertTrue(out2.read_bytes().startswith(b"\x89PNG"))
+        # Existing --out is refused before spending tokens.
+        code, text = self.cli("ask", "--to", "q-img", "--out", str(out2), "Again.")
+        self.assertEqual(code, 1)
+        self.assertIn("output path already exists", text)
+        # Missing deliverable exits non-zero and flags NOT MADE.
+        out3 = self.box.root / "out/missing.png"
+        code, text = self.cli("ask", "--to", "q-img", "--out", str(out3),
+                              "[[stub:no-file]] Forget to write it.")
+        self.assertEqual(code, 1, text)
+        self.assertFalse(out3.exists())
+        self.assertIn("missing.png NOT MADE", text)
+
+    def test_images_grant_enables_codex_and_refuses_claude_without_mcp(self):
+        out = self.box.root / "codex.png"
+        code, text = self.cli("ask", "codex/sol", "--grant", "images", "--out", str(out),
+                              "[[stub:image]] Draw a box.", "--name", "q-codex-img")
+        self.assertEqual(code, 0, text)
+        self.assertTrue(out.read_bytes().startswith(b"\x89PNG"))
+        argv = self.box.calls("codex", "codex")[0]["argv"]
+        self.assertNotIn("features.image_generation=false", argv)
+        code, text = self.cli("ask", "claude/opus", "--grant", "images", "Draw a box.")
+        self.assertEqual(code, 1)
+        self.assertIn("no built-in image generator", text)
+
 
 if __name__ == "__main__":
     unittest.main()

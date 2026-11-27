@@ -137,17 +137,24 @@ if scenario == "tools":
           "command": "cat materials/diff.patch", "exit_code": 0}})
 if scenario == "web":
     emit({"type": "item.completed", "item": {"type": "web_search", "query": "x"}})
+if scenario == "image":
+    emit({"type": "item.completed", "item": {"type": "image_generation_call", "prompt": "a test icon"}})
 text = "## F1 Stub finding\n\nseverity: note\n\nCodex stub finding.\n"
 boards = sorted(os.listdir("board")) if os.path.isdir("board") else []
 if boards:
     text += f"\nI read {boards[-1]}.\n"
-asked = re.search(r"Write the work itself to outbox/(\S+),", prompt)
+asked = re.search(r"to outbox/([^\s,]+?)[.,](?:\s|$)", prompt)
 # A read-only sandbox refuses every write, so only a workspace-write seat
 # can leave a file behind; a stub that wrote anyway would hide that.
 if asked and sandbox == "workspace-write":
     os.makedirs("outbox", exist_ok=True)
-    with open(os.path.join("outbox", asked.group(1)), "w") as made:
-        made.write(f"Deliverable {asked.group(1)} from codex.\n")
+    target = os.path.join("outbox", asked.group(1))
+    if asked.group(1).endswith(".png"):
+        with open(target, "wb") as made:
+            made.write(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake-codex-png")
+    else:
+        with open(target, "w") as made:
+            made.write(f"Deliverable {asked.group(1)} from codex.\n")
 if scenario == "canary":
     text = f"HOME={os.environ.get('HOME')} CWD={os.getcwd()} SANDBOX={sandbox}"
 emit({"type": "item.completed", "item": {"type": "agent_message", "text": text}})

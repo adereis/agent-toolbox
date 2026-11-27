@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Ask another model's own CLI session a question, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\"), Antigravity (\"ask agy\", \"ask gemini\", neon, carbon, hydrogen, argon). Use when the user names one of those to ask, consult, get a second opinion from, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
+description: "Ask another model's own CLI session a question or generate/inspect an image, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\"), Antigravity (\"ask agy\", \"ask gemini\", neon, carbon, hydrogen, argon). Use when the user names one of those to ask, consult, get a second opinion, inspect an image, generate an image, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
 ---
 
 # Ask another model
@@ -74,11 +74,39 @@ Options go before or after the seat:
 - `--no-repo` withholds the repository.
 - `--persona ID` swaps the default `consultant` for a reviewer from
   `convene personas`.
-- `--tools none|read|research` sets the tool set. The default is `read`.
+- `--tools none|read|write|research` sets the tool set. The default is
+  `read` (or `write` when `--out` is passed).
+- `--file PATH` (repeatable) stages a file (such as an image or note
+  outside the checkout) under `materials/` for the seat to read.
+- `--out PATH` asks the seat to write `outbox/<filename>`, archives it on
+  the board, and copies it to `PATH` once the turn completes.
 - `--grant web` opens web search and fetch. Open it only when the user
   asked for it or the question cannot be answered without it, and say so
   when you report.
+- `--grant images` enables image generation (`agy` or `codex`; Claude has
+  no built-in image generator). Pair with `--out PATH` so the generated
+  image is copied back to a path you choose.
 - `--effort LEVEL` passes the harness's own effort level.
+
+## Generating or inspecting images
+
+```bash
+# Generate an image with Antigravity (or codex) and save it to ./diagram.png:
+convene ask agy/neon --no-repo --grant images --out ./diagram.png \
+  "Generate a clean minimalist diagram of a bubblewrap sandbox."
+
+# Iterate on the image in the same session:
+convene ask --to NAME --out ./diagram-v2.png \
+  "Make the labels larger and use a light background."
+
+# Inspect an image outside the repository:
+convene ask agy/carbon --no-repo --file ~/Downloads/ui.png \
+  "Describe the layout defects in this screenshot."
+```
+
+When `--out PATH` is passed, `convene ask` prints `saved: PATH (...)`
+above the `---` receipt line and exits `1` if the seat answered without
+writing `outbox/<filename>`.
 
 ## Reading the result
 

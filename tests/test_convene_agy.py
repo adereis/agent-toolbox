@@ -158,6 +158,28 @@ class AntigravityTests(unittest.TestCase):
         root, _ = self.prepare(brief={"text": "[[stub:web]] Review."}, grants=["web"])
         round_.run(root)
         self.assertEqual(read(root / "records/g/r001/receipt.json")["status"], "answered")
+        # `generate_image` is blocked unless `images` is granted.
+        root, _ = self.prepare(brief={"text": "[[stub:image]] Draw."})
+        round_.run(root)
+        got = read(root / "records/g/r001/receipt.json")
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("images grant", got["error"])
+        root, _ = self.prepare(brief={"text": "[[stub:image]] Draw."}, grants=["images"])
+        round_.run(root)
+        self.assertEqual(read(root / "records/g/r001/receipt.json")["status"], "answered")
+        # When `images` is granted in an isolated home, reading from the seat's
+        # own brain directory is allowed; without `images`, it is refused.
+        write(record / "launch.json", {
+            "cwd": str(self.box.project),
+            "isolation": {"tier": "enforced", "chdir": str(self.box.project),
+                          "harness_home": "/home/fictitious/.gemini"},
+        })
+        brain_img = "/home/fictitious/.gemini/antigravity-cli/brain/s1/out.png"
+        harness._audit({"tools": "write", "grants": ["images"]}, record,
+                       [{"name": "view_file", "parameters": {"AbsolutePath": brain_img}}])
+        with self.assertRaisesRegex(RuntimeError, "outside the declared workspace"):
+            harness._audit({"tools": "write", "grants": []}, record,
+                           [{"name": "view_file", "parameters": {"AbsolutePath": brain_img}}])
 
     def test_quota_and_compaction_are_classified(self):
         root, _ = self.prepare(brief={"text": "[[stub:quota-refused]] Review."})

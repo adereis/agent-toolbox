@@ -100,24 +100,28 @@ ASK_HELP = """\
 Ask one seat a question and print its answer, the way a subagent answers.
 
   convene ask codex/sol "Is this retry loop bounded?"
-  convene ask agy/carbon - < question.md
+  convene ask agy/carbon --file screenshot.png "What is wrong with this layout?"
+  convene ask agy/neon --grant images --out diagram.png "Draw the jail layout."
   convene ask --to 2026-11-15-ask-is-this-retry-loop-bounded "And on timeout?"
 
 The seat is HARNESS or HARNESS/MODEL; a model is named by its family
 (sol, terra, opus, neon, carbon) and resolves to the newest version that
 harness lists, frozen for every later turn. QUESTION `-` reads standard
-input.
+input. --file stages input files under materials/ (for images or notes
+outside the repository); --out asks the seat to write a file to outbox/
+and copies it to PATH once promoted.
 
 The seat is closed as every convene seat is: no web, no MCP servers, no
-operator settings or instruction files. From a git checkout it reads the
-repository read-only (--no-repo withholds it); elsewhere it gets none.
-The answer comes first, then one receipt line (served model, isolation
-tier, tool calls), every red flag, and the command that follows up.
+image generation, no operator settings or instruction files. From a git
+checkout it reads the repository read-only (--no-repo withholds it);
+elsewhere it gets none. The answer comes first, then any saved output
+path, one receipt line (served model, isolation tier, tool calls), every
+red flag, and the command that follows up.
 
 --to sends the next message to an earlier ask: the seat resumes its own
 native session, so it remembers the conversation. Exit status is 0 when
-the seat answered, 3 when a provider quota holds the turn (`next:` says
-how to continue it), 1 when it failed.
+the seat answered (and wrote --out when requested), 3 when a provider
+quota holds the turn (`next:` says how to continue it), 1 when it failed.
 """
 
 
@@ -138,8 +142,8 @@ def main(argv=None):
     p.add_argument("--range", dest="range_spec", default=None, help="A..B or HEAD, for a panel")
     p.add_argument("--name", default=None, help="run name (default: date-kind-title)")
     p.add_argument("--grant", action="append", default=[], metavar="DOOR",
-                   help="open a door for every seat: web, mcp, settings, instructions, hooks "
-                        "(repeatable; a seat's own grants still apply)")
+                   help="open a door for every seat: web, mcp, settings, instructions, hooks, "
+                        "images (repeatable; a seat's own grants still apply)")
     p.add_argument("--tools", default=None, choices=("none", "read", "write", "research"),
                    help="tool set for every seat that does not name its own")
 
@@ -152,12 +156,16 @@ def main(argv=None):
                    help="follow up on this earlier ask; its seat resumes the same session")
     p.add_argument("--persona", default=None,
                    help="persona id (default: consultant); `convene personas` lists them")
-    p.add_argument("--tools", default=None, choices=("none", "read", "research"),
-                   help="the seat's tool set (default: read)")
+    p.add_argument("--tools", default=None, choices=("none", "read", "write", "research"),
+                   help="the seat's tool set (default: read, or write with --out)")
     p.add_argument("--no-repo", action="store_true",
                    help="withhold the repository; the seat sees only the question")
+    p.add_argument("--file", action="append", default=[], metavar="PATH",
+                   help="stage a file under materials/ for the seat to read (repeatable)")
+    p.add_argument("--out", metavar="PATH", default=None,
+                   help="ask the seat to write outbox/NAME and copy it to PATH")
     p.add_argument("--grant", action="append", default=[], metavar="DOOR",
-                   help="open a door: web, mcp, settings, instructions, hooks (repeatable)")
+                   help="open a door: web, mcp, settings, instructions, hooks, images (repeatable)")
     p.add_argument("--effort", default=None, help="the harness's own effort level (default: high)")
     p.add_argument("--name", default=None, help="run name (default: date-ask-question)")
     p.add_argument("--timeout", type=float, default=None, help="seconds for the turn")
@@ -336,10 +344,11 @@ def _ask(args, project):
         for flag in ("persona", "tools", "effort", "name"):
             if getattr(args, flag) is not None:
                 raise ValueError(f"--{flag} is fixed when an ask starts; a follow-up keeps it")
-        if args.no_repo or args.grant:
-            raise ValueError("an ask's doors are fixed when it starts; a follow-up keeps them")
+        if args.no_repo or args.grant or args.file:
+            raise ValueError("an ask's doors and files are fixed when it starts; a follow-up keeps them")
         message = ask_.read_question(args.words[0], sys.stdin)
-        root, n = ask_.follow_up(runs.resolve(args.to, project), message, timeout=args.timeout)
+        root, n = ask_.follow_up(runs.resolve(args.to, project), message,
+                                 out=args.out, timeout=args.timeout)
     else:
         if len(args.words) != 2:
             raise ValueError("name the seat and the question: convene ask codex/sol \"QUESTION\"")
@@ -348,9 +357,9 @@ def _ask(args, project):
         root = ask_.start(ask_.read_question(question, sys.stdin), seat, project=project,
                           persona=args.persona, tools=args.tools, grants=grants,
                           workspace="none" if args.no_repo else None, effort=args.effort,
-                          name=args.name, timeout=args.timeout)
+                          files=args.file, out=args.out, name=args.name, timeout=args.timeout)
         n = 1
-    data = ask_.result(root, n)
+    data = ask_.result(root, n, out=args.out)
     print(json.dumps(data, indent=2) if args.json else ask_.render(data))
     return ask_.exit_code(data)
 

@@ -196,6 +196,11 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
         raise ValueError(f"seat {seat['id']!r}: workspace must be one of {', '.join(WORKSPACES)}")
     if seat["workspace"] == "worktree" and seat["tools"] != "write":
         raise ValueError(f"seat {seat['id']!r}: a worktree seat needs tools = \"write\"")
+    if (harnesses.granted(seat, "images") and not harness.capabilities.image_generation
+            and not harnesses.granted(seat, "mcp")):
+        raise ValueError(f"seat {seat['id']!r}: {seat['harness']} has no built-in image "
+                         "generator; use agy or codex with grants = [\"images\"], or grant "
+                         "mcp as well")
     if seat["compaction"] not in COMPACTION:
         raise ValueError(f"seat {seat['id']!r}: compaction must be one of {', '.join(COMPACTION)}")
     asked = seat["model"]
@@ -400,7 +405,7 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
     if kind == "ask":
         # One seat, one round per question; a follow-up raises the budget by
         # one, so nothing here may schedule a second seat or a phase.
-        for key in ("phases", "synthesis", "judgment", "materials"):
+        for key in ("phases", "synthesis", "judgment"):
             if key in supplied:
                 raise ValueError(f"an ask takes no {key}: it is one seat answering one question")
         if rounds != 1:
@@ -510,6 +515,11 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
             rounds += 1
         supplied = {**supplied, "phases": declared}
     phases = _phases(supplied, rounds, ids, kind)
+    if kind == "ask" and supplied.get("deliverable"):
+        safe_name(supplied["deliverable"])
+        if supplied["deliverable"] == "changes.patch":
+            raise ValueError("changes.patch is captured from a worktree seat; do not declare it")
+        phases[0]["deliverable"] = supplied["deliverable"]
     if kind == "fanout" and not declared_by_plan:
         # The attempt phase the engine generated asks for a report; phases a
         # plan declares keep exactly the deliverables they declare.

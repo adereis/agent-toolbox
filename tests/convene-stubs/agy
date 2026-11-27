@@ -67,18 +67,25 @@ if scenario == "quota-refused":
     sys.exit(1)
 tool = {"path-violation": ("read_file", {"file_path": "/etc/passwd"}),
         "relative-path-violation": ("read_file", {"file_path": "../outside"}),
-        "web": ("search_web", {"query": "x"}), "tools": ("read_file", {"file_path": os.path.join(os.getcwd(), "materials/diff.patch")})}.get(scenario)
+        "web": ("search_web", {"query": "x"}),
+        "image": ("generate_image", {"Prompt": "a test icon", "ImageName": "icon"}),
+        "tools": ("read_file", {"file_path": os.path.join(os.getcwd(), "materials/diff.patch")})}.get(scenario)
 if tool:
     emit({"event": "step", "conversation_id": sid, "step_update": {"step_type": "tool", "state": "ACTIVE",
           "tool_name": tool[0], "tool_info": {"parameters": tool[1]}}})
 text = "## F1 Stub finding\n\nseverity: note\n\nAntigravity stub finding.\n"
 if scenario == "canary":
     text = f"HOME={os.environ.get('HOME')} CWD={os.getcwd()} SECRET={'yes' if os.environ.get('SECRET_FROM_OPERATOR') else 'no'}"
-asked = re.search(r"Write the work itself to outbox/(\S+),", prompt)
-if asked:
+asked = re.search(r"to outbox/([^\s,]+?)[.,](?:\s|$)", prompt)
+if asked and scenario != "no-file":
     os.makedirs("outbox", exist_ok=True)
-    with open(os.path.join("outbox", asked.group(1)), "w") as made:
-        made.write(f"Deliverable {asked.group(1)} from agy.\n")
+    target = os.path.join("outbox", asked.group(1))
+    if asked.group(1).endswith(".png"):
+        with open(target, "wb") as made:
+            made.write(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake-agy-png")
+    else:
+        with open(target, "w") as made:
+            made.write(f"Deliverable {asked.group(1)} from agy.\n")
 emit({"event": "result", "result": {"conversation_id": sid, "status": "SUCCESS",
       "response": text, "usage": {"input_tokens": 900, "output_tokens": 120, "thinking_tokens": 30,
                                   "cache_read_tokens": 0}}})

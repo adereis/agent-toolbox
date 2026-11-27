@@ -283,6 +283,16 @@ native transcripts under each run's private home, and exported
 `Assisted-by: Antigravity (gemini-4-<family>)` with the effort suffix
 stripped.
 
+Image generation and `--file` / `--out` were also verified live on
+2026-11-26 inside isolated state/cache directories: direct `convene ask
+agy/hydrogen --effort low --no-repo --grant images --out` produced a
+256×256 PNG (and a 761 kB watercolor JPEG via `agy`'s `image-generator`
+/ `generate_image` path), `convene ask --file` accurately described the
+staged PNG, and outer cheap sessions on `claude` (`haiku`, `--plugin-dir`),
+`codex` (`gpt-6-luna`, low effort), and `agy` (`gemini-4-hydrogen-low`)
+each invoked `convene ask agy/hydrogen --grant images --out` and saved a
+valid PNG while reporting the receipt and red flags.
+
 ## IT-13: Convene operated from Codex
 
 **Prerequisites:** the toolbox installed for Codex with `skills` and

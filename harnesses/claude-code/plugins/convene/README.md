@@ -57,12 +57,16 @@ directory is never bound into a seat.
 The seat is `HARNESS` or `HARNESS/FAMILY`: `codex/sol`, `codex/terra`,
 `claude/opus`, `agy/neon`, `agy/carbon`. Its persona defaults to `consultant`,
 which answers plainly and says when it thinks the question is wrong.
-`--persona`, `--tools none|read|research`, `--grant web` and `--effort`
-set the seat for the whole conversation. A long question can come from
-standard input: `convene ask codex/sol - < question.md`. The exit status
-is 0 when the seat answered, 3 when a provider quota holds the turn, and
-1 when it failed. On a hold, the `next:` line names `continue` and
-`promote`, as for any held round.
+`--persona`, `--tools none|read|write|research`, `--file PATH`, `--out PATH`,
+`--grant web`, `--grant images` and `--effort` set the seat for the
+conversation. `--file` stages input files under `materials/` (so an ask can
+inspect or edit images outside the checkout), and `--out PATH` collects a
+file written to `outbox/<name>` and copies it to `PATH`, including binary
+images (exiting 1 if the seat answered without writing it). A long question
+can come from standard input: `convene ask codex/sol - < question.md`. The
+exit status is 0 when the seat answered (and wrote `--out` when requested),
+3 when a provider quota holds the turn, and 1 when it failed. On a hold, the
+`next:` line names `continue` and `promote`, as for any held round.
 
 An ask is a run of kind `ask` like any other, so `status`, `board`,
 `usage`, `export` and `prune` all work on it. A follow-up is filed as the
@@ -330,7 +334,7 @@ receipt says it was granted:
 
 | Where | Field | Effect |
 |---|---|---|
-| plan, seat, config file, `prepare --grant` | `grants = ["web", "mcp", "settings", "instructions", "hooks"]` | named doors, mapped per harness (below) |
+| plan, seat, config file, `prepare --grant` | `grants = ["web", "mcp", "settings", "instructions", "hooks", "images"]` | named doors, mapped per harness (below) |
 | plan, seat, config file | `claude_args = [...]`, `codex_args = [...]`, `agy_args = [...]` (a seat may write `args`) | raw arguments appended to that harness's command line, for anything without a name: `--mcp-config path`, `-c mcp_servers.x.command=...` |
 | plan, seat, config file | `env = ["NAME", ...]` | operator environment variables passed through by name, on every tier |
 | plan, seat, config file, `prepare --tools` | `tools = "write"` or `"research"` | a wider tool set |
@@ -342,6 +346,7 @@ receipt says it was granted:
 | `settings` | drops `--setting-sources ""`, so the operator's settings and global `CLAUDE.md` load | drops `--ignore-user-config` |
 | `instructions` | `--setting-sources project` | keeps `AGENTS.md` and execpolicy rules (drops `project_doc_max_bytes=0`, `--ignore-rules`) |
 | `hooks` | drops `disableAllHooks` | no hooks exist |
+| `images` | refused without `mcp` (no native image generator) | drops `features.image_generation=false` (Antigravity: permits `generate_image` in transcript audit) |
 
 The receipt checks accept what was granted (an MCP call on a seat with
 `mcp`, a web fetch on a seat with `web`) and refuse the rest, and every

@@ -173,7 +173,8 @@ class Codex(Harness):
     home_variable = "CODEX_HOME"
     efforts = ("low", "medium", "high", "xhigh", "max", "ultra")
     capabilities = Capabilities(resume=True, fork=True, json_schema=False,
-                                system_prompt=True, window_pinned=True)
+                                system_prompt=True, window_pinned=True,
+                                image_generation=True)
     reserved = {
         "mcp_servers.": ("mcp", "grant mcp on the seat, then declare the server in config.toml "
                                 "or here"),
@@ -198,7 +199,7 @@ class Codex(Harness):
         "features.multi_agent": (None, "every Codex seat is kept to its own thread"),
         "features.multi_agent_v2": (None, "every Codex seat is kept to its own thread"),
         "features.multi_agent_v2.": (None, "every Codex seat is kept to its own thread"),
-        "features.image_generation": (None, "no seat is asked for an image"),
+        "features.image_generation": ("images", "grant images on the seat"),
         **{f"features.{feature}": (None, "set tools on the seat") for feature in TOOL_FEATURES},
     }
 
@@ -304,8 +305,10 @@ class Codex(Harness):
             args += ["-c", "project_doc_max_bytes=0"]
         # multi_agent=false still removes the tools from a model on the first
         # multi-agent version; NO_SUBAGENTS covers the second.
-        args += ["-c", "features.multi_agent=false", *NO_SUBAGENTS, *NO_IMAGES,
+        args += ["-c", "features.multi_agent=false", *NO_SUBAGENTS,
                  "-c", 'web_search="live"' if may_search(seat) else 'web_search="disabled"']
+        if not granted(seat, "images"):
+            args += NO_IMAGES
         if not granted(seat, "mcp"):
             args += NO_APPS + NO_PLUGINS
         # `codex exec resume` refuses -s; the sandbox travels as config there.
@@ -434,6 +437,8 @@ class Codex(Harness):
             kind = call.get("type", "")
             if kind == "mcp_tool_call" and not granted(seat, "mcp"):
                 raise RuntimeError("an MCP tool reached the seat")
+            if kind == "image_generation_call" and not granted(seat, "images"):
+                raise RuntimeError("image generation violates the declared policy")
             if not may_search(seat):
                 if kind == "web_search":
                     raise RuntimeError("web search violates the declared policy")
