@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Ask another model's own CLI session a question or generate/inspect an image, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\"), Antigravity (\"ask agy\", \"ask gemini\", neon, carbon, hydrogen, argon). Use when the user names one of those to ask, consult, get a second opinion, inspect an image, generate an image, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
+description: "Ask another model's own CLI session a question or generate/inspect an image, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\", fable, sonnet, haiku), Antigravity (\"ask agy\", \"ask gemini\", neon, carbon, hydrogen, argon). Use when the user names one of those to ask, consult, get a second opinion, inspect an image, generate an image, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
 ---
 
 # Ask another model
@@ -28,7 +28,7 @@ The user names a harness and maybe a model family. Pass it as
 |---|---|
 | codex, ask codex | `codex` (its default family) |
 | codex sol, sol, terra, luna | `codex/sol`, `codex/terra`, `codex/luna` |
-| claude, opus, sonnet, haiku | `claude/opus`, `claude/sonnet`, `claude/haiku` |
+| claude, fable, opus, sonnet, haiku | `claude/fable`, `claude/opus`, `claude/sonnet`, `claude/haiku` |
 | agy, antigravity, gemini | `agy` (its default family, `neon`) |
 | neon, carbon, hydrogen, argon | `agy/neon`, `agy/carbon`, `agy/hydrogen`, `agy/argon` |
 | gemini flash, flash | `agy/flash` |
