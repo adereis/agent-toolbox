@@ -186,6 +186,43 @@ class RunTests(unittest.TestCase):
             self.assertEqual(self.receipt(root, seat)["quota_stop"], "interrupted")
             self.assertIsNotNone(read(root / "records" / seat / "state.json")["session_id"])
 
+    def test_a_codex_limit_named_only_in_words_holds_the_round_and_resumes(self):
+        """Codex 0.172.0 reports its usage limit as a message with no code.
+
+        Read by its code alone, two seats cut off mid-work were filed as
+        failed with "Codex receipt is incomplete or ambiguous", the round
+        was published without them, and `continue` refused their sessions.
+        """
+        root, _ = self.prepare(seats=[{"id": "m", "persona": "sec-urity", "harness": "codex",
+                                       "model": "gpt-5.5", "effort": "low"}],
+                               brief={"text": "[[stub:quota-words]] Review."})
+        played, why = round_.run(root)
+        self.assertEqual(why, "held on m")
+        self.assertEqual(board.published_rounds(root), [])
+        got = self.receipt(root, "m")
+        self.assertEqual(got["status"], "quota")
+        self.assertEqual(got["quota_stop"], "interrupted")
+        self.assertEqual(got["quota_scope"], "quota")
+        # The provider's words are the only place this limit names its reset.
+        self.assertIn("try again at 4:05 PM", got["error"])
+        session = read(root / "records" / "m" / "state.json")["session_id"]
+        self.assertIsNotNone(session)
+        text = round_.render_status(round_.status(root))
+        self.assertIn("HELD: round 1 waiting on m", text)
+        self.assertIn("try again at 4:05 PM", text)
+        self.assertEqual(round_.continue_seat(root, 1, "m"), "answered")
+        self.assertEqual(self.receipt(root, "m")["session_id"], session)
+
+    def test_a_codex_failure_in_other_words_stays_a_failure(self):
+        root, _ = self.prepare(seats=[{"id": "m", "persona": "sec-urity", "harness": "codex",
+                                       "model": "gpt-5.5", "effort": "low"}],
+                               brief={"text": "[[stub:failed-words]] Review."})
+        round_.run(root)
+        got = self.receipt(root, "m")
+        self.assertEqual(got["status"], "failed")
+        self.assertIsNone(got["quota_stop"])
+        self.assertEqual(got["error"], "Codex receipt is incomplete or ambiguous")
+
     def test_a_turn_cut_by_a_quota_still_pins_its_session(self):
         """The cut turn's reasoning is already in the session, on one Opus.
 

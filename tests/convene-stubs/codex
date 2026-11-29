@@ -161,5 +161,17 @@ emit({"type": "item.completed", "item": {"type": "agent_message", "text": text}}
 if scenario == "quota-interrupted":
     emit({"type": "turn.failed", "error": {"code": "insufficient_quota", "message": "quota"}})
     sys.exit(1)
+if scenario == "quota-words":
+    # Codex 0.172.0 names the account's limit only in words: an error event,
+    # then the failed turn, neither carrying a code (a real seat's stream).
+    said = ("You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), "
+            "visit https://chatgpt.com/settings/usage to purchase more credits or try again "
+            "at 4:05 PM.")
+    emit({"type": "error", "message": said})
+    emit({"type": "turn.failed", "error": {"message": said}})
+    sys.exit(1)
+if scenario == "failed-words":
+    emit({"type": "turn.failed", "error": {"message": "stream disconnected before completion"}})
+    sys.exit(1)
 emit({"type": "turn.completed", "usage": {"input_tokens": 2000, "cached_input_tokens": 1500,
       "output_tokens": 210, "reasoning_output_tokens": 50}})

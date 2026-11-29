@@ -387,13 +387,16 @@ reviewer or judge, and none as `Co-authored-by` or `Reviewed-by`: those are
 statements a person makes.
 
 A provider quota stop holds the round open instead of publishing an absence:
-the seat's turn is recorded as `quota` with the reset time, and the board is
-not written. `continue` retakes the turn: a refused stop (nothing ran)
-rewinds the native session to its pre-submission mark and delivers the same
-prompt again; an interrupted stop (the model ran) resumes the session with a
-task-free continuation note. The stopped attempt is archived beside the new
-one, so the round reads as two submissions rather than one that changed its
-mind.
+the seat's turn is recorded as `quota`, with the reset time when the provider
+gives one and the provider's own words as its error, which is where some name
+the reset (Codex's "try again at 4:05 PM"), and the board is not written. A
+stop is read from a harness's error code or its words, since Codex 0.172.0
+sends its usage limit with no code. `continue` retakes the turn: a refused
+stop (nothing ran) rewinds the native session to its pre-submission mark and
+delivers the same prompt again; an interrupted stop (the model ran) resumes
+the session with a task-free continuation note. The stopped attempt is
+archived beside the new one, so the round reads as two submissions rather
+than one that changed its mind.
 
 ## Rounds, phases and worktrees
 

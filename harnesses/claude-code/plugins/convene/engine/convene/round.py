@@ -275,6 +275,11 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     stop = harness.classify_stop(record) if status == "failed" else None
     if stop:
         status = "quota"
+        # The quota, not the receipt it cut short, ended the turn. Its own
+        # words are kept as the error because some providers name the reset
+        # only there ("try again at 4:05 PM"), with no time to record.
+        if stop.get("detail"):
+            detail = "provider quota: " + stop["detail"]
     intact = hashes(work / "materials") == seat["input_hashes"]
     flags = []
     if compacted:

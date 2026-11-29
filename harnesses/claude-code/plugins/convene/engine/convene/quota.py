@@ -82,10 +82,20 @@ def _claude(stream):
                 output_tokens=produced)
 
 
+def _codex_limit(error):
+    """Whether a failed Codex turn names the account's limit.
+
+    Codex once named it by an error code alone. Codex 0.172.0 sends no code,
+    only the words ("You've hit your usage limit ... try again at 4:05 PM"),
+    so the words count too, as they do for the other harnesses.
+    """
+    return (error.get("code") in CODEX_LIMIT_CODES
+            or bool(LIMIT_TEXT.search(str(error.get("message", "")))))
+
+
 def _codex(stream):
     stopped = [r for r in stream if r.get("type") == "turn.failed"]
-    failed = [r for r in stopped
-              if (r.get("error") or {}).get("code") in CODEX_LIMIT_CODES]
+    failed = [r for r in stopped if _codex_limit(r.get("error") or {})]
     if not failed:
         busy = [r for r in stopped
                 if CAPACITY_TEXT.search(str((r.get("error") or {}).get("message", "")))]
@@ -97,7 +107,7 @@ def _codex(stream):
     error = failed[-1].get("error") or {}
     produced = any(r.get("type") == "item.completed" for r in stream)
     return dict(phase="interrupted" if produced else "refused",
-                scope=error.get("code"), resets_at=error.get("resets_at"),
+                scope=error.get("code") or "quota", resets_at=error.get("resets_at"),
                 detail=str(error.get("message", ""))[:200], output_tokens=None)
 
 
