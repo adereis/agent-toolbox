@@ -129,6 +129,31 @@ Start a fresh Codex session and invoke `$teach`. Asking the model which
 skills it has is no check, because Codex leaves explicit-only skills such as
 `teach` out of that list.
 
+## Retired Claude Code adoption skill
+
+The Claude Code side of the same retirement leaves
+`~/.claude/skills/adopt-baseline/` behind. Its `SKILL.md` and
+`references/workflow.md` are links into this checkout that now point at
+files the repository no longer has, so Claude Code stops loading the
+skill but the directory stays. The
+[adoption prompt](../prompts/adopt-baseline.md) replaces it.
+
+The installer will not report this directory, because the catalog no
+longer names its path. Confirm that it holds only links into your
+checkout, then remove the links and the emptied directories:
+
+```bash
+dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/adopt-baseline"
+ls -lR "$dir"
+rm -f "$dir/SKILL.md" "$dir/references/workflow.md"
+rmdir "$dir/references" "$dir"
+```
+
+`rmdir` refuses a directory that still holds anything, so a local
+customization stops the removal rather than vanishing with it. Repeat the
+check for `<project>/.claude/skills/adopt-baseline` where you installed at
+project scope.
+
 ## Retired hooks
 
 Remove these command registrations from your Claude Code settings before
