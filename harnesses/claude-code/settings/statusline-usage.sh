@@ -34,7 +34,7 @@ umask 077
 
 CACHE="${CLAUDE_USAGE_CACHE:-$HOME/.claude/statusline-usage.json}"
 TTL="${CLAUDE_USAGE_TTL:-300}"
-CREDS="${CLAUDE_USAGE_CREDS:-$HOME/.claude/.credentials.json}"
+CREDS="${CLAUDE_USAGE_CREDS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json}"
 API="${CLAUDE_USAGE_API:-https://api.anthropic.com}"
 
 ATTEMPT="$CACHE.attempt"

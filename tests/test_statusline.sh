@@ -12,10 +12,13 @@ export CLAUDE_USAGE_FALLBACK="$FIXTURES/absent.json"
 export CLAUDE_USAGE_REFRESH="$FIXTURES/no-such-refresher"
 
 # Same reason, for the profile column: it reads the real OAuth credentials to
-# name the plan, so point it at a fixture and clear the two variables that
-# would otherwise let the developer's own backend decide the answer.
+# name the plan, so point it at a fixture and clear every variable that names
+# a backend — the suite often runs inside a session whose gateway profile
+# exports a base URL and pins the cloud switches.
 export CLAUDE_USAGE_CREDS="$FIXTURES/absent-creds.json"
-unset CLAUDE_CODE_USE_VERTEX ANTHROPIC_API_KEY
+unset CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_FOUNDRY \
+      CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_PROFILE \
+      ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
 
 # COLUMNS shrinks the workspace path to fit. Tests that want a width say so.
 unset COLUMNS
@@ -227,6 +230,62 @@ CLAUDE_USAGE_CACHE="$FIXTURES/old.json"       # ours is 2h old, Claude Code's is
 run_hook "$SCRIPT" "$WEEK_IN"
 assert_output_lacks '·2h'
 
+# The snapshot is fetched with the login's OAuth token, so its buckets describe
+# the subscription account. A session on another backend shows neither the
+# columns nor a refresh attempt: the login stays on disk after the switch, and
+# its bucket would keep ticking beside a profile that says api.
+
+test_begin "drops per-model columns in a gateway session"
+snapshot 60 "$FIXTURES/gw-fresh.json"
+CLAUDE_USAGE_CACHE="$FIXTURES/gw-fresh.json"
+ANTHROPIC_BASE_URL=https://gw.example.net/v1 run_hook "$SCRIPT" "$WEEK_IN"
+assert_output_lacks "fable"
+unset ANTHROPIC_BASE_URL
+
+test_begin "drops per-model columns in an API key session"
+ANTHROPIC_API_KEY=sk-ant-example run_hook "$SCRIPT" "$WEEK_IN"
+assert_output_lacks "fable"
+unset ANTHROPIC_API_KEY
+
+# The refresh follows the same gate. The refresher below touches a marker; the
+# status line runs it detached, so the positive case polls briefly for the
+# marker and the negative case gives a would-be refresh time to land before
+# asserting it never did.
+test_begin "refreshes the snapshot while the session rides the login"
+refresh_mark="$FIXTURES/refreshed"
+printf '#!/bin/bash\ntouch "%s"\n' "$refresh_mark" > "$FIXTURES/refresher.sh"
+chmod +x "$FIXTURES/refresher.sh"
+CLAUDE_USAGE_REFRESH="$FIXTURES/refresher.sh"
+CLAUDE_USAGE_CACHE="$FIXTURES/absent.json"
+CLAUDE_USAGE_FALLBACK="$FIXTURES/absent.json"   # nothing to read: refresh due
+run_hook "$SCRIPT" "$WEEK_IN"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ -e "$refresh_mark" ] && break
+    sleep 0.1
+done
+if [ -e "$refresh_mark" ]; then
+    (( _pass++ ))
+else
+    (( _fail++ ))
+    echo "  FAIL: $_test_name"
+    echo "    expected the detached refresher to run"
+fi
+rm -f "$refresh_mark"
+
+test_begin "spends no refresh on a gateway session"
+ANTHROPIC_BASE_URL=https://gw.example.net/v1 run_hook "$SCRIPT" "$WEEK_IN"
+sleep 0.5
+if [ -e "$refresh_mark" ]; then
+    (( _fail++ ))
+    echo "  FAIL: $_test_name"
+    echo "    the refresher ran although the session is not on the login"
+else
+    (( _pass++ ))
+fi
+unset ANTHROPIC_BASE_URL
+export CLAUDE_USAGE_REFRESH="$FIXTURES/no-such-refresher"
+export CLAUDE_USAGE_FALLBACK="$FIXTURES/absent.json"
+
 # ── Effort (reasoning) level ─────────────────────────────────────────
 # .effort.level rides in the status line payload on models that expose an
 # effort parameter; it is absent (not null) otherwise, so the column vanishes
@@ -285,6 +344,65 @@ CLAUDE_CODE_USE_VERTEX=1 run_hook "$SCRIPT" "$PROFILE_IN"
 assert_output_contains "vertex"
 assert_output_lacks "max 5x"
 unset CLAUDE_CODE_USE_VERTEX
+
+# Each remaining profile test keeps the max 5x credentials fixture in place on
+# purpose: every signal below must beat the login file, because the file
+# survives on disk after a session switches away from it. The assignments
+# precede a function call, so bash keeps them afterwards; each is cleared.
+
+test_begin "Bedrock overrides the plan like Vertex"
+CLAUDE_CODE_USE_BEDROCK=1 run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "bedrock"
+assert_output_lacks "max 5x"
+unset CLAUDE_CODE_USE_BEDROCK
+
+test_begin "Foundry overrides the plan like Vertex"
+CLAUDE_CODE_USE_FOUNDRY=1 run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "foundry"
+assert_output_lacks "max 5x"
+unset CLAUDE_CODE_USE_FOUNDRY
+
+test_begin "a switch pinned to 0 reads as off, not on"
+CLAUDE_CODE_USE_VERTEX=0 run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "max 5x"
+unset CLAUDE_CODE_USE_VERTEX
+
+test_begin "an explicit API key overrides the credentials file"
+ANTHROPIC_API_KEY=sk-ant-example run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "api"
+assert_output_lacks "max 5x"
+unset ANTHROPIC_API_KEY
+
+test_begin "an auth token is a key-based backend too"
+ANTHROPIC_AUTH_TOKEN=example-bearer run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "api"
+unset ANTHROPIC_AUTH_TOKEN
+
+test_begin "a setup token names oauth, not the stored login"
+CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat-EXAMPLE run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "oauth"
+assert_output_lacks "max 5x"
+unset CLAUDE_CODE_OAUTH_TOKEN
+
+test_begin "an Anthropic profile names itself, not the stored login"
+ANTHROPIC_PROFILE=example-profile run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "example-profile"
+assert_output_lacks "max 5x"
+unset ANTHROPIC_PROFILE
+
+test_begin "a gateway base URL overrides the credentials file"
+ANTHROPIC_BASE_URL=https://gw.example.net/v1 run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "api"
+assert_output_lacks "max 5x"
+
+test_begin "reads a schemeless base URL with a port as a gateway"
+ANTHROPIC_BASE_URL=GW.EXAMPLE.NET:8443 run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "api"
+
+test_begin "a base URL pinned back to Anthropic's API is no signal"
+ANTHROPIC_BASE_URL=https://api.anthropic.com/ run_hook "$SCRIPT" "$PROFILE_IN"
+assert_output_contains "max 5x"
+unset ANTHROPIC_BASE_URL
 
 test_begin "reports a key-based backend as api when there are no credentials"
 export CLAUDE_USAGE_CREDS="$FIXTURES/absent-creds.json"

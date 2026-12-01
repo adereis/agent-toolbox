@@ -399,13 +399,39 @@ fi
 
 # ── Profile — backend, or the exact subscription plan ────────────────
 #
-# The status line payload carries no account information: it stops at model,
-# context, cost, effort and rate limits. The plan lives in the OAuth credentials
-# Claude Code writes, split across two fields — subscriptionType is the family
-# (pro / max / team / enterprise) and rateLimitTier carries the Max multiplier.
-# Claude Code decides "is this Max 20x" from exactly that pair, so we read the
-# same two, and only those two: the access token sits beside them in the file
-# and never enters a variable, a command line, or the output.
+# The status line payload carries no account information — its documented
+# fields stop at model, context, cost, effort, rate limits and the like — so
+# the column works the answer out from the credential precedence Claude Code
+# documents, mirrored rank for rank wherever a rank leaves a trace this
+# process can read:
+#
+#   1. a cloud switch (CLAUDE_CODE_USE_VERTEX / _BEDROCK / _FOUNDRY)
+#      replaces the account outright;
+#   2. an explicit ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY overrides the
+#      login — "unset ANTHROPIC_API_KEY to fall back to your subscription";
+#   4. CLAUDE_CODE_OAUTH_TOKEN, a setup token that outranks the stored login;
+#   6. ANTHROPIC_PROFILE, whose own credentials are not this file's.
+#
+# Rank 3 (apiKeyHelper) leaves nothing a child process can read — the
+# helper's output never enters the environment, and a --settings file named
+# on the command line lives nowhere the status line scans — so a helper key
+# against Anthropic's own endpoint is a blind spot and the column falls
+# through to the login there. A helper key for a gateway is still caught,
+# because a base URL anywhere but Anthropic's own API means a gateway, and a
+# gateway wants its own key however it is delivered, so the login cannot be
+# what this session rides.
+#
+# That order is the fix, not the ingredients. The credentials file says what
+# the last login was, not what this session uses, and it stays on disk after
+# the session moves to a key or a gateway — reading it first reported a plan
+# the session was not on.
+#
+# The plan itself lives in that file, split across two fields —
+# subscriptionType is the family (pro / max / team / enterprise) and
+# rateLimitTier carries the Max multiplier. Claude Code decides "is this
+# Max 20x" from exactly that pair, so we read the same two, and only those
+# two: the access token sits beside them in the file and never enters a
+# variable, a command line, or the output.
 #
 # Its own jq call rather than a field on one of the calls above — sharing an
 # invocation would mean feeding the credentials file to a filter that also
@@ -415,18 +441,56 @@ fi
 # in one field, but it reads "claude_pro" on a Max account: it names the org's
 # product, not the seat's plan.
 
-CREDS_FILE="${CLAUDE_USAGE_CREDS:-$HOME/.claude/.credentials.json}"
+CREDS_FILE="${CLAUDE_USAGE_CREDS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json}"
 
 profile_val="" profile_clr=$'\033[36m' sub_type="" rl_tier=""
-if [ -n "${CLAUDE_CODE_USE_VERTEX:-}" ] && [ "${CLAUDE_CODE_USE_VERTEX}" != '0' ]; then
-  profile_val="vertex"  profile_clr=$'\033[33m'
+
+# A CLAUDE_CODE_USE_* switch reads as on for any value but the empty string
+# and an explicit 0: a profile can export 0 to pin a switch off over one it
+# inherited, and that must not count as on.
+_switch_on() {
+  [ -n "${!1:-}" ] && [ "${!1}" != '0' ]
+}
+
+if _switch_on CLAUDE_CODE_USE_VERTEX; then
+  profile_val="vertex"   profile_clr=$'\033[33m'
+elif _switch_on CLAUDE_CODE_USE_BEDROCK; then
+  profile_val="bedrock"  profile_clr=$'\033[33m'
+elif _switch_on CLAUDE_CODE_USE_FOUNDRY; then
+  profile_val="foundry"  profile_clr=$'\033[33m'
+elif [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ] || [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+  profile_val="api"  profile_clr=$'\033[2m'
+elif [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+  profile_val="oauth"
+elif [ -n "${ANTHROPIC_PROFILE:-}" ]; then
+  profile_val="$ANTHROPIC_PROFILE"
 else
-  if [ -r "$CREDS_FILE" ]; then
-    { read -r sub_type; read -r rl_tier; } < <(jq -r '
-        def val: if . == null then "" else tostring end;
-        (.claudeAiOauth.subscriptionType | val),
-        (.claudeAiOauth.rateLimitTier | val)' "$CREDS_FILE" 2>/dev/null)
+  # The base URL's host, with scheme, port, path and case normalized away, so
+  # only the name decides. Anthropic's own API host is deliberately not a
+  # signal: a profile can pin it to undo an inherited gateway, the same way a
+  # 0 above pins a switch off, and then the login is back in play.
+  base_host=${ANTHROPIC_BASE_URL#*://}
+  base_host=${base_host%%[:/]*}
+  base_host=$(printf '%s' "$base_host" | tr '[:upper:]' '[:lower:]')
+  base_host=${base_host%"${base_host##*[!.]}"}
+  if [ -n "${ANTHROPIC_BASE_URL:-}" ] && [ "$base_host" != "api.anthropic.com" ]; then
+    profile_val="api"  profile_clr=$'\033[2m'
+  else
+    # No signal named a different backend, so as far as anything can read,
+    # this session rides the OAuth login (the apiKeyHelper blind spot
+    # included: a helper key on Anthropic's own endpoint is
+    # indistinguishable from it). The usage snapshot is fetched with that
+    # login's token, so its buckets describe this session's account
+    # exactly while that holds — the per-model section gates on this flag.
+    login_in_play=1
   fi
+fi
+
+if [ -z "$profile_val" ] && [ -r "$CREDS_FILE" ]; then
+  { read -r sub_type; read -r rl_tier; } < <(jq -r '
+      def val: if . == null then "" else tostring end;
+      (.claudeAiOauth.subscriptionType | val),
+      (.claudeAiOauth.rateLimitTier | val)' "$CREDS_FILE" 2>/dev/null)
   case "$sub_type" in
     # Match the multiplier by suffix, not the whole tier string: the prefix is
     # Anthropic's internal plan id (default_claude_max_20x today) and only the
@@ -442,12 +506,6 @@ else
     "") ;;
     *)  profile_val="$sub_type" ;;
   esac
-  # No OAuth credentials at all means a key-based backend rather than a plan.
-  # Naming it keeps the column's promise — "which account is this session on" —
-  # instead of leaving a gap that reads like a bug.
-  if [ -z "$profile_val" ] && [ -n "${ANTHROPIC_API_KEY:-}" ]; then
-    profile_val="api"  profile_clr=$'\033[2m'
-  fi
 fi
 
 # ── Session — context window fill, colored by usage tier ─────────────
@@ -512,6 +570,14 @@ fi
 # When a refresh is failing (expired token, offline, rate limited) the value
 # goes dim and picks up an age suffix (17% ·2h) rather than quietly presenting
 # old data as current.
+#
+# The snapshot is fetched with the login's OAuth token, so its buckets
+# describe the subscription account, not whichever backend a session rides:
+# on a key or a gateway the login stays on disk and its bucket would keep
+# ticking beside a profile that says api. So both the read and the refresh
+# run only while no signal identified a different backend (login_in_play,
+# set in the profile section); a sibling session still on the subscription
+# keeps the snapshot fresh on its own ticks.
 
 USAGE_CACHE="${CLAUDE_USAGE_CACHE:-$HOME/.claude/statusline-usage.json}"
 USAGE_FALLBACK="${CLAUDE_USAGE_FALLBACK:-$HOME/.claude.json}"
@@ -524,7 +590,7 @@ snap_files=()
 [ -r "$USAGE_FALLBACK" ] && snap_files+=("$USAGE_FALLBACK")
 
 snap_ms="" scoped_pairs=""
-if [ "${#snap_files[@]}" -gt 0 ]; then
+if [ "${login_in_play:-}" = 1 ] && [ "${#snap_files[@]}" -gt 0 ]; then
   # Our snapshot is {fetchedAtMs, utilization}; Claude Code nests the same shape
   # under .cachedUsageUtilization — so one expression reads both.
   { read -r snap_ms; read -r scoped_pairs; } < <(jq -rs '
@@ -543,7 +609,7 @@ fi
 snap_age=""
 [ -n "$snap_ms" ] && snap_age=$(( $(date +%s) - ${snap_ms%%.*} / 1000 ))
 
-if [ -x "$USAGE_REFRESH" ] && { [ -z "$snap_age" ] || [ "$snap_age" -ge "$USAGE_TTL" ]; }; then
+if [ "${login_in_play:-}" = 1 ] && [ -x "$USAGE_REFRESH" ] && { [ -z "$snap_age" ] || [ "$snap_age" -ge "$USAGE_TTL" ]; }; then
   # Detached, all three descriptors closed — the status line must reach EOF on
   # stdout immediately regardless of how long the refresh takes.
   ( "$USAGE_REFRESH" >/dev/null 2>&1 </dev/null & )

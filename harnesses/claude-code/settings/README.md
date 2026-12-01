@@ -34,8 +34,8 @@ resets at (`↻14:30`), so the deadline costs no extra width.
 | cost | Cyan | Estimated session cost in USD to the cent, computed client-side (all backends). Reads `$0.00` until the session crosses a cent |
 | ↻*HH:MM* | Green→Yellow→Red | 5-hour rate limit usage (subscription only — absent on API/Vertex). The header is the local time the window resets, read from `resets_at` in the same payload; it falls back to `quota` when that field is absent |
 | week | Green→Yellow→Red | 7-day all-models rate limit usage (subscription only) |
-| *model name* | Green→Yellow→Red | 7-day per-model limit, one column per bucket the API reports (e.g. `fable`). Requires `statusline-usage.sh` — see below |
-| profile | Cyan/Yellow/Dim | Which account this session bills to: the exact plan on a subscription (`pro`, `max 5x`, `max 20x`, `team`, …), `vertex` on Vertex AI, or a dim `api` for a key-based backend. The plan is not in the status line payload — it is read from `subscriptionType` + `rateLimitTier` in `~/.claude/.credentials.json`, the same pair Claude Code uses to tell Max 20x from Max 5x. Only those two fields are read; the access token beside them is never touched. The column disappears when nothing identifies the backend |
+| *model name* | Green→Yellow→Red | 7-day per-model limit, one column per bucket the API reports (e.g. `fable`). Requires `statusline-usage.sh` — see below. Shown only while the session rides the subscription login: a session on a key, gateway, or cloud backend drops these columns along with the plan |
+| profile | Cyan/Yellow/Dim | Which account this session bills to: the exact plan on a subscription (`pro`, `max 5x`, `max 20x`, `team`, …) or the backend that replaces it — `vertex`/`bedrock`/`foundry` on a cloud switch, `oauth` for a `CLAUDE_CODE_OAUTH_TOKEN` setup token, the `ANTHROPIC_PROFILE` name, or a dim `api` for a key- or gateway-based session. The payload carries no account field, so the column mirrors the credential precedence Claude Code documents — cloud switches, `ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_API_KEY`, the setup token, `ANTHROPIC_PROFILE`, then a base URL off Anthropic's own API (a gateway needs its own key, so the login cannot be in play) — and reads the plan only when no signal names a backend, from `subscriptionType` + `rateLimitTier` in the login file (`${CLAUDE_CONFIG_DIR:-~/.claude}/.credentials.json`), the same pair Claude Code uses to tell Max 20x from Max 5x. A key from `apiKeyHelper` against Anthropic's own endpoint leaves no trace a child process can read, so there the column still shows the login's plan. Only those two fields are read; the access token beside them is never touched. The column disappears when nothing identifies the backend |
 | memory | Cyan | Claude Code process RSS memory |
 
 **Color thresholds** (session, quota, week, per-model):
@@ -176,14 +176,14 @@ statusline-usage.sh --path     # print the snapshot path
 | `CLAUDE_USAGE_CACHE` | `~/.claude/statusline-usage.json` | Snapshot path |
 | `CLAUDE_USAGE_TTL` | `300` | Seconds between refreshes (matches Claude Code's own throttle on this endpoint) |
 | `CLAUDE_USAGE_STALE_AFTER` | `900` | Seconds before the status line marks a value stale |
-| `CLAUDE_USAGE_CREDS` | `~/.claude/.credentials.json` | OAuth credentials |
+| `CLAUDE_USAGE_CREDS` | `${CLAUDE_CONFIG_DIR:-~/.claude}/.credentials.json` | OAuth credentials |
 | `CLAUDE_USAGE_API` | `https://api.anthropic.com` | API base |
 | `CLAUDE_USAGE_FALLBACK` | `~/.claude.json` | Claude Code's own usage cache |
 | `CLAUDE_USAGE_REFRESH` | sibling `statusline-usage.sh` | Refresher the status line spawns |
 
 **Caveat:** `/api/oauth/usage` is an internal endpoint, not a documented API. It is the same call `/usage` makes, but its response shape can change between Claude Code releases. If a per-model column disappears, run `statusline-usage.sh --status` to see what the endpoint is actually returning.
 
-If there are no OAuth credentials (API key, Bedrock, Vertex) the script exits silently and the per-model columns simply do not appear.
+If there are no OAuth credentials (API key, Bedrock, Vertex) the script exits silently and the per-model columns simply do not appear. The status line applies the same rule from its side: a session whose backend is not the login — cloud switch, key or token, setup token, profile, or gateway base URL — skips these columns and the refreshes that feed them, so a gateway session neither ticks the subscription's buckets nor spends requests on them.
 
 **Customization:**
 
