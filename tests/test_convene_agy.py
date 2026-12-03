@@ -299,6 +299,27 @@ class AntigravityTests(unittest.TestCase):
             self.assertEqual(isolation.resolve("strongest", agy), "none")
             self.assertEqual(isolation.resolve("enforced", harnesses.get("claude")), "enforced")
 
+class AntigravityKeyringAndWindowTests(unittest.TestCase):
+    def test_a_keyring_login_with_no_credential_files_still_runs(self):
+        """A current agy keeps its login in the keyring and writes none of the
+        old Gemini CLI files; their absence must not refuse the seat."""
+        import tempfile
+        agy = harnesses.get("agy")
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(agy.credential_env(Path(home)), {})
+            self.assertEqual(agy.credential_files(Path(home)), [])
+
+    def test_the_seat_environment_raises_the_compaction_threshold(self):
+        env = harnesses.get("agy").private_env(Path("/nowhere"))
+        self.assertEqual(env, {"AGY_CLI_AUTO_COMPACT_OVERRIDE": "100%"})
+
+    def test_a_checkpoint_is_a_compaction(self):
+        from convene import observe
+        rows = [{"type": "PLANNER_RESPONSE"}, {"type": "CHECKPOINT"},
+                {"event": "step_update"}]
+        self.assertEqual([m["tags"] for m in observe.compaction_markers(rows)],
+                         [["CHECKPOINT"]])
+
 
 if __name__ == "__main__":
     unittest.main()

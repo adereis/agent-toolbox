@@ -33,7 +33,10 @@ def compaction_markers(values):
         item = item if isinstance(item, dict) else {}
         tags = [row.get("type"), row.get("subtype"), row.get("event"),
                 payload.get("type"), item.get("type")]
-        matched = [t for t in tags if isinstance(t, str) and "compact" in t.lower()]
+        # agy names its compaction a checkpoint (`CHECKPOINT` in its
+        # transcript, `checkpoint` in its stream), with no "compact" in it.
+        matched = [t for t in tags if isinstance(t, str)
+                   and ("compact" in t.lower() or t.lower() == "checkpoint")]
         if matched:
             markers.append({"timestamp": row.get("timestamp"), "tags": matched})
     return markers

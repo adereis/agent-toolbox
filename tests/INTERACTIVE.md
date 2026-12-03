@@ -258,15 +258,19 @@ say `judging is advisory`.
 
 ## IT-12: Convene Antigravity seat
 
-**Prerequisites:** `agy` logged in (`~/.gemini/oauth_creds.json`), Linux
-with `bwrap` and `xdg-dbus-proxy`, run from a desktop session (the
-keyring is reached over the session bus). One seat on a cheap model
-tier `agy models` lists (`hydrogen` at `effort = "low"`).
+**Prerequisites:** `agy` logged in (run `agy` once), Linux with `bwrap`
+and `xdg-dbus-proxy`, run from a desktop session. Current agy keeps its
+login in the keyring, reached over the session bus, and writes no
+credential file under `~/.gemini` (none on 1.5.22), so no file shows the
+login. One seat on a cheap model tier `agy models` lists (`hydrogen` at
+`effort = "low"`).
 
-**Doctor:** `convene doctor` must list `agy` with a version and
-`credentials present`, and its `--model` probe `✓` (this probe reaches the
+**Doctor:** `convene doctor` must list `agy` with a version and its
+`--model` probe `✓`. That probe is the login check: it reaches the
 network, unlike the others, because agy refreshes its token before
-validating flags).
+validating flags. agy's `credentials present` is not evidence of a
+login, since no credential file is required and the line only says none
+is missing.
 
 **Panel / ask:** a one-seat panel or `convene ask` with `harness = "agy"`,
 on Linux with bubblewrap and `xdg-dbus-proxy`, so it runs under the

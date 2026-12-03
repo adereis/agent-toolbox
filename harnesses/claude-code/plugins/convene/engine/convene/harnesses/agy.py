@@ -1,12 +1,17 @@
 """Antigravity (`agy`) as a seat.
 
 The least confinable of the three harnesses: it exposes no tool
-allow-list, no setting-source switch, no context ceiling and no variable
-that relocates its home. A seat here therefore always runs with write
-tools, its filesystem access is audited from the transcript rather than
-enforced by a flag, compaction can only be detected, and the private home
-exists only inside the enforced jail, where `~/.gemini` is bound from the
-seat's private directory. `private-home` is refused by name.
+allow-list, no setting-source switch, no numeric context ceiling and no
+variable that relocates its home. A seat here therefore always runs with
+write tools, its filesystem access is audited from the transcript rather
+than enforced by a flag, and the private home exists only inside the
+enforced jail, where `~/.gemini` is bound from the seat's private
+directory. `private-home` is refused by name. Since agy 1.5.15 the
+compaction threshold can be raised to the model's whole window through
+`AGY_CLI_AUTO_COMPACT_OVERRIDE`, which the jailed seat's environment sets;
+the plan still records compaction as detected, since nothing verifies the
+setting was honored, and the transcript is read for a checkpoint, agy's
+name for a compaction, after every turn.
 """
 
 from __future__ import annotations
@@ -64,7 +69,9 @@ class Antigravity(Harness):
     }
 
     def private_env(self, home):
-        return {}
+        # Nothing relocates the home; what the seat's environment can carry
+        # is the compaction threshold, at the model's whole window.
+        return {"AGY_CLI_AUTO_COMPACT_OVERRIDE": "100%"}
 
     def credited_model(self, served):
         # A slug carries the turn's effort (`gemini-4-neon-medium`), which is
@@ -134,15 +141,20 @@ class Antigravity(Harness):
         Path(home).mkdir(parents=True, exist_ok=True)
 
     def credential_files(self, real_home):
+        # Bound where a machine has them. agy signs in through the login
+        # keyring, reached over the session bus the jail proxies in, and a
+        # current release (seen on 1.5.22) writes none of these: they are
+        # what the Gemini CLI it grew out of left behind.
         real_home = Path(real_home)
-        optional = [real_home / name for name in ("google_accounts.json", "installation_id")
-                    if (real_home / name).exists()]
-        return [real_home / "oauth_creds.json", *optional]
+        return [real_home / name
+                for name in ("oauth_creds.json", "google_accounts.json", "installation_id")
+                if (real_home / name).exists()]
 
     def credential_env(self, real_home, environ=None):
-        if not (Path(real_home) / "oauth_creds.json").exists():
-            raise RuntimeError(f"no Antigravity login at {real_home}/oauth_creds.json; run `agy` "
-                               "once to log in")
+        # No file proves a keyring login, so none is required: a seat that is
+        # not logged in fails at its first turn with agy's own message.
+        # Requiring `oauth_creds.json` refused every agy seat on a machine
+        # whose agy answered fine.
         return {}
 
     def stage_credentials(self, home, real_home):
