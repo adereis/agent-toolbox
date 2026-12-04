@@ -143,6 +143,7 @@ def launch_spec(backend, arguments, codex_home):
     # app-server daemon. The owned process must hold its own rollout descriptors.
     # Inline output accumulates in tmux history instead of an alternate screen.
     command = ["codex", "--profile", backend, "-c", "tui.status_line=[]",
+               "-c", 'tui.status_line_provider="default"',
                "-c", 'tui.alternate_screen="never"',
                "-c", "service_tier=" + json.dumps(tier), *arguments]
     if backend == "api":

@@ -335,6 +335,36 @@ The directory link matters: this Codex version skips file symlinks during
 skill discovery. See the [installation guide](../../docs/installation.md#plugins)
 if an earlier installation conflicts with the directory link.
 
+## Native terminal status line
+
+Codex CLI 0.174.0 can render the Toolbox footer in a plain `codex`
+session. It uses a local Python 3.11+ MCP provider and Codex’s experimental
+custom status line feature. The provider reads the displayed thread’s
+snapshot. It shows workspace, branch when available, model, reasoning,
+context, and the reported context window. Quota and cost appear when Codex
+supplies them. The context percentage follows the native Codex calculation.
+On narrow terminals each header wraps together with its value.
+
+Merge these entries into your user-level `~/.codex/config.toml`. Set `args`
+to the absolute path to `harnesses/codex/scripts/codex-statusline.py` in your
+checkout. `git` on `PATH` supplies the branch field.
+
+```toml
+[features]
+tui_extensions_statusline = true
+
+[mcp_servers.toolbox_statusline]
+command = "python3"
+args = ["/path/to/agent-toolbox/harnesses/codex/scripts/codex-statusline.py"]
+
+[tui]
+status_line_provider = { server = "toolbox_statusline", tool = "statusline" }
+```
+
+Start a fresh `codex` process. Use `/statusline` to preview providers or
+switch back to the built-in items. The provider uses the app server’s local
+filesystem, so install it on that host for a remote TUI connection.
+
 ## Tmux status display
 
 `codex-tmux.py` opens Codex with an explicit billing backend and a two-row

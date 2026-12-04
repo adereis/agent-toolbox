@@ -347,6 +347,7 @@ class LauncherTests(TemporaryTest):
         self.assertEqual(api["command"][-4:], ["resume", SID, "-m", "demo-model"])
         self.assertEqual(api["command"].count("--profile"), 1)
         self.assertIn("tui.status_line=[]", api["command"])
+        self.assertIn('tui.status_line_provider="default"', api["command"])
         self.assertEqual(launcher.launch_spec("subscription", [], self.root)["command"][0], "codex")
 
     def test_profile_and_authentication_overrides_are_rejected(self):
