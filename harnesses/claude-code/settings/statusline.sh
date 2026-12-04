@@ -3,11 +3,11 @@
 # Row 1: dim column headers  |  Row 2: colored values
 #
 # Fields (when available):
-#   vim mode | workspace | branch | model | effort | session | cost | ↻HH:MM |
-#   week | <per-model weekly buckets> | profile | memory
+#   vim mode | workspace | branch | model | effort | context | limit | cost |
+#   ↻HH:MM | week | <per-model weekly buckets> | profile | memory
 #
-# Order groups by what a column is about: the conversation (session, cost),
-# then the plan windows that outlive it (↻HH:MM, week, per-model).
+# Order groups by what a column is about: the conversation (context, limit,
+# cost), then the plan windows that outlive it (↻HH:MM, week, per-model).
 #
 # The 5-hour quota column has no word for a header: it wears the wall-clock time
 # it resets at (↻14:30), so the deadline is visible without spending a column.
@@ -247,6 +247,9 @@ subagent_rows() {
         (if .effort == null then ""
          elif (.effort | type) == "number" then "budget \(.effort | compact)"
          else .effort | oneline end),
+        # Fill of the whole window of the agent. The main context column may
+        # count toward an auto-compact window instead, but a task carries no
+        # such window, so the whole window is the only exact basis here.
         (if $tok > 0 and $win > 0 then "\($tok * 100 / $win | round)%" else "" end),
         (if $tok > 0 then $tok | compact else "" end),
         # startTime is wall-clock milliseconds. There is no end time in the
@@ -318,6 +321,9 @@ fi
   IFS= read -r -d '' model_val
   IFS= read -r -d '' ctx_pct
   IFS= read -r -d '' ctx_size
+  IFS= read -r -d '' ctx_tok
+  IFS= read -r -d '' session_id
+  IFS= read -r -d '' model_id
   IFS= read -r -d '' q
   IFS= read -r -d '' q_reset
   IFS= read -r -d '' wk
@@ -325,6 +331,16 @@ fi
   IFS= read -r -d '' effort_lvl
 } < <(printf '%s' "$input" | jq -j '
     def val: if . == null then "" else tostring | explode | map(select(. != 0)) | implode end;
+    # Tokens the last request sent, which is what the conversation holds now,
+    # and the same usage used_percentage was computed from. Summed from
+    # current_usage, not read from total_input_tokens: that field is the same
+    # sum today, but older releases made it a running total for the session.
+    def ctx_tokens:
+      .context_window.current_usage
+      | if type == "object"
+        then [.input_tokens, .cache_creation_input_tokens, .cache_read_input_tokens]
+             | map(numbers) | add // 0 | floor
+        else 0 end;
     ((.vim.mode | val),
     (.workspace.current_dir | val),
     ((if .model | type == "array" then .model[0].display_name
@@ -332,6 +348,11 @@ fi
       else .model end) | val),
     (.context_window.used_percentage | val),
     (.context_window.context_window_size | val),
+    (ctx_tokens | if . > 0 then tostring else "" end),
+    (.session_id | val),
+    ((if .model | type == "array" then .model[0].id
+      elif .model | type == "object" then .model.id
+      else null end) | val | gsub("[[:cntrl:]]+"; "")),
     (.rate_limits.five_hour.used_percentage | val),
     (.rate_limits.five_hour.resets_at | val),
     (.rate_limits.seven_day.used_percentage | val),
@@ -508,16 +529,140 @@ if [ -z "$profile_val" ] && [ -r "$CREDS_FILE" ]; then
   esac
 fi
 
-# ── Session — context window fill, colored by usage tier ─────────────
+# ── Context and limit — how full the conversation is, and of what ────
 #
-# Headed "session" rather than "context": it answers "how full is this
-# conversation", which is the question you actually ask it. Note that the API
-# uses "session" for the 5-hour limit (kind:"session") — different thing.
+# used_percentage has two meanings, and the payload does not say which. With
+# auto-compact on it counts toward the auto-compact window, like /context;
+# with auto-compact off it counts toward the model's whole window
+# (context_window_size). The auto-compact window is configurable
+# (/autocompact, the Auto-compact window row in /config,
+# CLAUDE_CODE_AUTO_COMPACT_WINDOW), its default comes from the server, and a
+# conversation may raise it. The same conversation can read 40% of 400k or
+# 16% of 1M.
+#
+# So "context" shows the percentage as given, and "limit" names what it is a
+# percentage of: the size at which auto-compact fires, or the model's window
+# when auto-compact is off. Neither is headed "session": the usage API
+# (kind:"session") and /usage give that name to the 5-hour limit.
+#
+# The payload never names the limit, so it is inferred from the same request's
+# token count. Claude Code rounds the percentage to a whole number before
+# sending it, so one reading only bounds the limit. Rounding half up gives
+#   p - 0.5 <= 100·tokens/limit < p + 0.5   (p = 100 means "at least 99.5",
+#                                            p = 0 means "below 0.5")
+# A 2% reading of a 400k limit allows anything from 320k to 533k. The bounds
+# of every reading in a conversation are intersected in a small file per
+# session, which pins the limit to the token every time the percentage ticks
+# over. When a reading contradicts the stored range the limit has changed
+# (a model switch, /autocompact, a raise), and the range starts over from
+# that reading.
+#
+# The range lives in XDG cache: it is rebuilt from the next few readings when
+# lost, so it is nothing a backup should keep.
 
 ctx_val="" ctx_clr=""
 if [ -n "$ctx_pct" ]; then
   ctx_clr=$(tier_color "$ctx_pct")
   ctx_val=$(printf '%.0f%%' "$ctx_pct")
+fi
+
+# The upper bound when a reading has none: a 0% reading with no model window.
+LIMIT_UNBOUNDED=1000000000000
+
+# Bounds one reading puts on the limit, inclusive, into _lo and _hi. $1 is the
+# percentage, $2 the tokens, $3 the model window or empty. Fails when the
+# reading carries no usable bound. Integer arithmetic throughout: L > x is
+# L >= floor(x) + 1, and L <= x is L <= floor(x).
+_limit_bounds() {
+  local p=$1 t=$2 w=$3
+  [[ $p =~ ^[0-9]+$ && $t =~ ^[0-9]+$ ]] || return 1
+  (( p <= 100 && t > 0 )) || return 1
+  if   (( p == 0 ));   then _lo=$(( 200 * t + 1 )); _hi=$LIMIT_UNBOUNDED
+  elif (( p == 100 )); then _lo=1;                   _hi=$(( 200 * t / 199 ))
+  else _lo=$(( 200 * t / (2 * p + 1) + 1 )); _hi=$(( 200 * t / (2 * p - 1) ))
+  fi
+  # Claude Code caps the auto-compact window at the model's window, so the
+  # model's window caps the limit too. A reading the cap would contradict
+  # keeps its own bounds: an unexpected payload must not erase the reading.
+  if [[ $w =~ ^[0-9]+$ ]] && (( w > 0 && _lo <= w && _hi > w )); then
+    _hi=$w
+  fi
+  (( _lo <= _hi ))
+}
+
+# The value to show for a range: the roundest number inside it, since a
+# configured or default window is a round number far more often than not.
+# Takes the largest power of ten with a multiple in range, and of its
+# multiples the one nearest the middle. Into _pick.
+_limit_pick() {
+  local lo=$1 hi=$2 pow m last c
+  for pow in 1000000000 100000000 10000000 1000000 100000 10000 1000; do
+    m=$(( (lo + pow - 1) / pow * pow ))
+    (( m <= hi )) || continue
+    last=$(( hi / pow * pow ))
+    c=$(( ((lo + hi) / 2 + pow / 2) / pow * pow ))
+    (( c < m )) && c=$m
+    (( c > last )) && c=$last
+    _pick=$c
+    return 0
+  done
+  _pick=$(( (lo + hi) / 2 ))
+}
+
+# A limit as a short number: 400k, 1M, 1.5M. A value off those steps is
+# floored to the step: only the approximate form, marked ~, can carry one.
+_fmt_limit() {
+  local n=$1
+  if (( n >= 1000000 )); then
+    if (( n % 1000000 == 0 )); then _fmt="$(( n / 1000000 ))M"
+    elif (( n % 100000 == 0 )); then _fmt="$(( n / 1000000 )).$(( n / 100000 % 10 ))M"
+    else _fmt="$(( n / 1000 ))k"
+    fi
+  else
+    _fmt="$(( n / 1000 ))k"
+  fi
+}
+
+limit_val=""
+if _limit_bounds "$ctx_pct" "$ctx_tok" "$ctx_size"; then
+  lo=$_lo hi=$_hi
+  # One file per session, named by its id, so concurrent sessions never mix.
+  # An id that is not a plain token gets no file rather than a path built
+  # from it; the column then shows what this one reading supports.
+  limit_dir="${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolbox/statusline/limits"
+  if [[ $session_id =~ ^[A-Za-z0-9_-]{1,128}$ ]]; then
+    limit_file="$limit_dir/$session_id"
+    # The model and its window are part of the key: another model has its
+    # own auto-compact window, so its readings must not narrow this range.
+    limit_key="$model_id $ctx_size"
+    s_key="" s_lo="" s_hi=""
+    if [ -r "$limit_file" ]; then
+      { IFS= read -r s_key; read -r s_lo s_hi; } < "$limit_file" 2>/dev/null
+    fi
+    if [ "$s_key" = "$limit_key" ] && [[ $s_lo =~ ^[0-9]+$ && $s_hi =~ ^[0-9]+$ ]]; then
+      n_lo=$(( lo > s_lo ? lo : s_lo ))
+      n_hi=$(( hi < s_hi ? hi : s_hi ))
+      (( n_lo <= n_hi )) && { lo=$n_lo hi=$n_hi; }
+    fi
+    if [ "$s_key" != "$limit_key" ] || [ "$s_lo" != "$lo" ] || [ "$s_hi" != "$hi" ]; then
+      # Written only when the range moves, through a rename so a concurrent
+      # refresh never reads half a file. Old sessions' files are swept when
+      # a new one starts; a session idle that long relearns in a few turns.
+      [ -e "$limit_file" ] || {
+        mkdir -p "$limit_dir" 2>/dev/null &&
+          find "$limit_dir" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null
+      }
+      printf '%s\n%s %s\n' "$limit_key" "$lo" "$hi" > "$limit_file.$$" 2>/dev/null &&
+        mv -f "$limit_file.$$" "$limit_file" 2>/dev/null ||
+        rm -f "$limit_file.$$" 2>/dev/null
+    fi
+  fi
+  # A range with no upper bound names no limit worth showing.
+  if (( hi < LIMIT_UNBOUNDED )); then
+    _limit_pick "$lo" "$hi"; _fmt_limit "$_pick"
+    # Exact once the range is within 1% of its top; ~ until then.
+    if (( (hi - lo) * 100 <= hi )); then limit_val=$_fmt; else limit_val="~$_fmt"; fi
+  fi
 fi
 
 # ── Effort — reasoning effort level, when the model exposes one ───────
@@ -770,7 +915,8 @@ col "workspace" "$short_cwd" "$BOLD"$'\033[34m'
 [ -n "$git_val" ]   && col "branch"     "$git_val"     $'\033[33m'
 [ -n "$model_val" ] && col "model"      "$model_val"   $'\033[32m'
 [ -n "$effort_val" ] && col "effort"    "$effort_val"  "$effort_clr"
-[ -n "$ctx_val" ]   && col "session"    "$ctx_val"     "$ctx_clr"
+[ -n "$ctx_val" ]   && col "context"    "$ctx_val"     "$ctx_clr"
+[ -n "$limit_val" ] && col "limit"      "$limit_val"   $'\033[36m'
 [ -n "$cost_disp" ] && col "cost"       "$cost_disp"   $'\033[36m'
 [ -n "$quota_val" ] && col "$quota_hdr" "$quota_val"   "$quota_clr"
 [ -n "$week_val" ]  && col "week"       "$week_val"    "$week_clr"

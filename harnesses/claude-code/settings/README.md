@@ -8,14 +8,14 @@ A two-row columnar statusline with dim headers and colored values. Adapts to you
 
 **Illustrative output** (fictitious values, with vim mode enabled):
 ```
-mode   workspace            branch   model    effort   session   cost    @14:30   week   model-B   profile   memory
-[NOR]  ~/projects/demo-app  main*    model-A  high     23%       $1.23   42%      40%    17%       example   312.5 MB
+mode   workspace            branch   model    effort   context   limit   cost    @14:30   week   model-B   profile   memory
+[NOR]  ~/projects/demo-app  main*    model-A  high     23%       400k    $1.23   42%      40%    17%       example   312.5 MB
 ```
 
 The ASCII `@14:30` represents the reset-time header; the terminal uses a
 clock-arrow symbol. Model and profile labels depend on the actual session.
 
-Columns are grouped by what they describe: the conversation (`session`, `cost`),
+Columns are grouped by what they describe: the conversation (`context`, `limit`, `cost`),
 then the plan windows that outlive it (`↻14:30`, `week`, per-model).
 
 The 5-hour quota column has no fixed header — it wears the wall-clock time it
@@ -30,7 +30,8 @@ resets at (`↻14:30`), so the deadline costs no extra width.
 | branch | Yellow | Git branch + status indicators (`*` dirty, `+` staged, `?` untracked) |
 | model | Green | Active model display name. On a 1M-context session the ` (1M context)` qualifier Claude Code appends for `[1m]` model ids is stripped — it is the ordinary case now and only widened the column. When the enforced window is smaller, the name wears its size instead (e.g. `Opus 4.8 [200k]`), read from `context_window_size` — this covers both the plain 200k model variant and a `[1m]` model whose 1M credits are spent |
 | effort | Magenta (dim→bold) | Reasoning effort level (`low`/`medium`/`high`/`xhigh`/`max`), read from `.effort.level`. Brightness ramps with intensity — dim at `low`, bold at `max` — deliberately off the green→red tier scale, which is reserved for "distance to a limit". Hidden on models with no effort parameter |
-| session | Green→Yellow→Red | Context window fill for this conversation, color-coded by tier |
+| context | Green→Yellow→Red | How full the conversation is, as a percentage of the `limit` beside it. Claude Code's `used_percentage`, which has two bases: with auto-compact on it counts toward the auto-compact window, as `/context` does; with auto-compact off it counts toward the model's whole window. Not headed `session`, because the usage API and `/usage` give that name to the 5-hour limit |
+| limit | Cyan | What `context` is a percentage of: the size at which auto-compact fires, or the model's window when auto-compact is off. The auto-compact window is configurable (`/autocompact`, the *Auto-compact window* row in `/config`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`), its default comes from Anthropic's server, and a conversation may raise it, so the same conversation can read 40% of `400k` or 16% of `1M`. See *Limit* below |
 | cost | Cyan | Estimated session cost in USD to the cent, computed client-side (all backends). Reads `$0.00` until the session crosses a cent |
 | ↻*HH:MM* | Green→Yellow→Red | 5-hour rate limit usage (subscription only — absent on API/Vertex). The header is the local time the window resets, read from `resets_at` in the same payload; it falls back to `quota` when that field is absent |
 | week | Green→Yellow→Red | 7-day all-models rate limit usage (subscription only) |
@@ -38,10 +39,34 @@ resets at (`↻14:30`), so the deadline costs no extra width.
 | profile | Cyan/Yellow/Dim | Which account this session bills to: the exact plan on a subscription (`pro`, `max 5x`, `max 20x`, `team`, …) or the backend that replaces it — `vertex`/`bedrock`/`foundry` on a cloud switch, `oauth` for a `CLAUDE_CODE_OAUTH_TOKEN` setup token, the `ANTHROPIC_PROFILE` name, or a dim `api` for a key- or gateway-based session. The payload carries no account field, so the column mirrors the credential precedence Claude Code documents — cloud switches, `ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_API_KEY`, the setup token, `ANTHROPIC_PROFILE`, then a base URL off Anthropic's own API (a gateway needs its own key, so the login cannot be in play) — and reads the plan only when no signal names a backend, from `subscriptionType` + `rateLimitTier` in the login file (`${CLAUDE_CONFIG_DIR:-~/.claude}/.credentials.json`), the same pair Claude Code uses to tell Max 20x from Max 5x. A key from `apiKeyHelper` against Anthropic's own endpoint leaves no trace a child process can read, so there the column still shows the login's plan. Only those two fields are read; the access token beside them is never touched. The column disappears when nothing identifies the backend |
 | memory | Cyan | Claude Code process RSS memory |
 
-**Color thresholds** (session, quota, week, per-model):
+**Color thresholds** (context, quota, week, per-model):
 - **Green**: < 50% used
 - **Yellow**: 50–79% used
 - **Red**: ≥ 80% used
+
+**Limit:**
+
+The status line payload never names the limit, so the column infers it from
+the token count of the same request, `current_usage`. Claude Code rounds the
+percentage to a whole number first, so one reading only bounds the limit: at
+2% a 400k limit could be anything from 320k to 533k. The column therefore
+keeps the bounds of every reading in a conversation and intersects them. Each
+time the percentage ticks over, the range closes in on the true value.
+
+- `~400k` is approximate: the roundest number the range allows, since
+  configured and default windows are round far more often than not.
+- `400k` without the `~` means the range is within 1% of its top.
+- A reading that contradicts the range means the limit changed (a model
+  switch, `/autocompact`, a raise), and the range starts over from it.
+  A change that lands inside the current range shows once later readings
+  rule the old value out.
+- A percentage that is not a whole number gives no bound, so the column
+  stays empty.
+
+Ranges are kept one file per session under
+`${XDG_CACHE_HOME:-~/.cache}/agent-toolbox/statusline/limits/`, keyed by the
+model and its window. A new session sweeps files untouched for a week. A
+lost file costs only a few readings to rebuild, so backups can skip it.
 
 **Workspace width:**
 
@@ -122,7 +147,7 @@ prints, and `--subagent` selects that mode:
 | agent type | Blue | The agent's type (`Explore`, `security-reviewer`, …), shown only for a named agent whose type differs from its name. Read from `agentType`, which needs Claude Code 2.1.293 or later |
 | model | Green | The display name rebuilt from the task's model id (`claude-opus-5-5` reads `Opus 5.5`). An id of any other shape is shown unchanged. A window below 1M wears its size, as in the main line |
 | effort | Magenta (dim→bold) | Effort level, or `budget 8k` for a numeric thinking budget. Hidden when the agent has none |
-| context | Green→Yellow→Red | The agent's own context fill, `tokenCount` over `contextWindowSize` |
+| context | Green→Yellow→Red | The agent's own context fill, `tokenCount` over `contextWindowSize`. This is always the whole window, while the main line's `context` may count toward an auto-compact window, because the task payload carries no auto-compact window |
 | tokens | Cyan | The agent's token count |
 | elapsed | Cyan | Time since the agent started, for running agents only. The payload has no end time, so a finished agent's duration cannot be shown honestly |
 | label | Panel default | What the agent is doing: its progress label, else its description |

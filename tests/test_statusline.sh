@@ -23,6 +23,18 @@ unset CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_FOUNDRY \
 # COLUMNS shrinks the workspace path to fit. Tests that want a width say so.
 unset COLUMNS
 
+# Pass when the command given succeeds. On failure it shows the last agent
+# panel reply when there is one, else the last main-line output.
+assert_true() {
+    if "$@" > /dev/null; then
+        (( _pass++ ))
+    else
+        (( _fail++ ))
+        echo "  FAIL: $_test_name"
+        echo "    reply: ${_json:-$_stdout}"
+    fi
+}
+
 # OAuth credentials in the shape Claude Code writes them. The token is here
 # because the real file has one and the column must ignore it, not because
 # anything reads it.
@@ -77,14 +89,83 @@ HOME=/ run_hook "$SCRIPT" '{"workspace":{"current_dir":"/srv/proj"},"context_win
 assert_output_contains "/srv/proj"
 assert_output_lacks "~"
 
-test_begin "shows context window fill under a 'session' header"
-run_hook "$SCRIPT" '{"workspace":{"current_dir":"'"$PWD"'"},"context_window":{"used_percentage":42.4},"cost":{}}'
-assert_output_contains "session"
+test_begin "shows the context percentage under a 'context' header"
+run_hook "$SCRIPT" '{"workspace":{"current_dir":"'"$PWD"'"},"context_window":{"used_percentage":42},"cost":{}}'
+assert_output_contains "context"
 assert_output_contains "42%"
-assert_output_lacks "context"
+
+test_begin "never heads a column 'session', the 5-hour limit's name upstream"
+assert_output_lacks "session"
 
 test_begin "percentages carry no 'used' suffix"
 assert_output_lacks "used"
+
+test_begin "shows no limit before the first request"
+assert_output_lacks "limit"
+
+# The limit columns keep a range per session under XDG cache; give them a
+# private one. ctx SESSION PCT TOKENS [WINDOW] [MODEL] builds a payload whose
+# tokens all sit in input_tokens, the way Claude Code reports a request.
+export XDG_CACHE_HOME="$FIXTURES/cache"
+LIMITS="$XDG_CACHE_HOME/agent-toolbox/statusline/limits"
+ctx() {
+    run_hook "$SCRIPT" '{"session_id":"'"$1"'","model":{"id":"'"${5:-claude-opus-5-5}"'","display_name":"Opus 5.5"},"workspace":{"current_dir":"'"$PWD"'"},"context_window":{"used_percentage":'"$2"',"context_window_size":'"${4:-1000000}"',"current_usage":{"input_tokens":'"$3"',"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":900}},"cost":{}}'
+}
+
+test_begin "infers the limit from one reading, marked approximate"
+ctx s-one 40 160000
+assert_output_contains "context.*limit"
+assert_output_contains "40%.*~400k"
+
+test_begin "pins the limit once readings in a session bound it within 1%"
+# 158000 tokens rounds to 40% of 400k from below, 161900 from above: together
+# they leave 399754..400000.
+ctx s-pin 40 158000
+assert_output_contains "~400k"
+ctx s-pin 40 161900
+assert_output_contains "40%.*400k"
+assert_output_lacks "~400k"
+
+test_begin "keeps each session's range to itself"
+ctx s-other 40 161900
+assert_output_contains "~400k"
+
+test_begin "names the model's window when auto-compact is off"
+# The percentage then counts toward the whole window, which caps the limit.
+ctx s-off 50 500000
+assert_output_contains "50%.*1M"
+assert_output_lacks "~1M"
+
+test_begin "starts over when the limit changes mid-session"
+ctx s-pin 33 200000
+assert_output_contains "33%.*~600k"
+
+test_begin "starts over for another model in the same session"
+ctx s-model 40 158000
+ctx s-model 40 161900
+ctx s-model 40 161900 1000000 claude-fable-5-2
+assert_output_contains "~400k"
+
+test_begin "a reading summed from all three input fields counts the cache"
+run_hook "$SCRIPT" '{"session_id":"s-sum","workspace":{"current_dir":"'"$PWD"'"},"context_window":{"used_percentage":40,"context_window_size":1000000,"total_input_tokens":5400000,"current_usage":{"input_tokens":1500,"cache_creation_input_tokens":8500,"cache_read_input_tokens":150000}},"cost":{}}'
+assert_output_contains "~400k"
+
+test_begin "shows no limit for a percentage that is not a whole number"
+ctx s-frac 42.4 160000
+assert_output_contains "42%"
+assert_output_lacks "limit"
+
+test_begin "builds no path from a session id that is not a plain token"
+ctx '../escape' 40 160000
+assert_output_contains "~400k"
+assert_true [ ! -e "$XDG_CACHE_HOME/agent-toolbox/statusline/escape" ]
+assert_true bash -c '! ls "$1" | grep -q escape' _ "$LIMITS"
+
+test_begin "sweeps week-old ranges when a new session starts"
+touch -d '10 days ago' "$LIMITS/s-one"
+ctx s-new 40 160000
+assert_true [ ! -e "$LIMITS/s-one" ]
+assert_true [ -e "$LIMITS/s-pin" ]
 
 test_begin "shows quota from 5-hour rate limit (subscription)"
 run_hook "$SCRIPT" '{"workspace":{"current_dir":"'"$PWD"'"},"context_window":{},"rate_limits":{"five_hour":{"used_percentage":73}},"cost":{}}'
@@ -618,16 +699,6 @@ col_of() {
     line=$(printf '%s\n' "$_stdout" | grep "^$1 ")
     line=${line%%"$2"*}
     echo "${#line}"
-}
-
-assert_true() {
-    if "$@" > /dev/null; then
-        (( _pass++ ))
-    else
-        (( _fail++ ))
-        echo "  FAIL: $_test_name"
-        echo "    reply: $_json"
-    fi
 }
 
 NOW_MS=$(( $(date +%s) * 1000 ))
