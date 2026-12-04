@@ -391,17 +391,18 @@ and exports it only to Codex. Runtime metadata contains no credentials.
 Illustrative output with fictitious usage:
 
 ```text
-workspace            branch   model                 effort   session   cost~   ↻14:30   week   profile   memory
-~/projects/demo-app  main*+?  gpt-6-astra [828k]     high     23%       $1.23   42%      40%    pro       312.5 MB
+  workspace             branch    model         effort   context   limit   cost~   ↻14:30   week   profile   memory
+  ~/projects/demo-app   main*+?   gpt-6-astra   high     23%       828k    $1.23   42%      40%    pro       312.5 MB
 ```
 
 | Column | Color | Meaning |
 |--------|-------|---------|
 | `workspace` | Bold blue | Current turn's working directory, with `~` for your home, shortened to the room the other columns leave |
 | `branch` | Yellow | Git branch or detached commit; `*` unstaged, `+` staged, `?` untracked |
-| `model` | Green | Model recorded for the current turn; windows under one million tokens appear in brackets |
+| `model` | Green | Model recorded for the current turn |
 | `effort` | Magenta | Recorded reasoning effort; dim at `low`, bold at `max` |
-| `session` | Green → yellow → red | Last request's total tokens divided by its reported context window |
+| `context` | Green → yellow → red | Last request's total tokens divided by the reported context window |
+| `limit` | Cyan | Reported context window in tokens, shown beside its percentage when available |
 | `cost~` | Cyan | Estimated main-thread token cost since this launch, in USD |
 | `↻HH:MM`, `week` | Green → yellow → red | Reported subscription quota usage; the first header shows its local reset time |
 | `profile` | Cyan; API dim | Selected backend, refined by current runtime settings and a reported subscription plan |
@@ -415,8 +416,8 @@ toward the available width, so the footer still fits narrow terminals.
 
 Context and quota values are green below 50%, yellow from 50%, and red
 from 80%. Quotas older than 15 minutes, or past their reset time, go dim
-and show their age. Extra per-model quota buckets and Claude's vim mode
-are not available from this Codex transcript format.
+and show their age. The launcher displays the subscription's reported quota
+windows. Claude Code can also show per-model weekly buckets and Vim mode.
 
 The workspace path takes whatever width the other columns leave, so it never
 pushes them out. It gives up its least useful part first. The last directory
@@ -427,11 +428,13 @@ everything above its root. Directories in the middle go before either, as in
 the path is down to its header's width does a narrow terminal drop less
 essential columns, and the backend remains visible.
 
-The context percentage uses the reported token count directly. Codex's own
-footer subtracts a fixed baseline, so the percentages can differ. Model,
-effort, and quota changes appear after Codex persists the corresponding
-event. A new idle session can show `waiting for local transcript` until its
-first turn. The display reads local telemetry and makes no usage API calls.
+The transcript supplies the context window used in this percentage. Claude
+Code's status line can infer a separate auto-compaction threshold, such as
+`~400k`. Codex's native footer subtracts a fixed baseline, so its percentage
+can also differ. The display refreshes context usage after Codex persists a
+usage sample for the current model. A new idle session can show
+`waiting for local transcript` until its first turn. The display reads local
+telemetry.
 
 ### Cost estimates
 

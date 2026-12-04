@@ -101,9 +101,10 @@ isolated tmux servers with synthetic Codex/keyring processes and an attached
 pseudo-terminal. It does not validate account-backed Codex telemetry.
 
 **Subscription:** Run `codex-tmux.py`, submit a small prompt, and check model,
-effort, context, process memory, and subscription profile. Compare quotas
-with `/status`. Check the model after changing it. Observe the display at
-wide and narrow terminal widths. From a directory deep inside a repository,
+effort, context, context window (`limit`), process memory, and subscription
+profile. Compare quotas with `/status`. Check the model and context window
+after changing models. Observe the display at wide and narrow terminal
+widths. From a directory deep inside a repository,
 the path should shrink around its last directory, behind the repository's
 name, before any column drops out. The context percentage intentionally uses
 raw reported usage, whereas Codex's native footer subtracts a baseline.

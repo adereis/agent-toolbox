@@ -112,6 +112,24 @@ class RolloutTests(TemporaryTest):
         self.assertEqual(reader.cost, Decimal("0.015"))
         self.assertEqual(reader.context, 70)
 
+    def test_context_and_window_follow_the_latest_model_and_sample(self):
+        reader = self.reader()
+        reader.consume(context())
+        reader.consume(event("event_msg", {"type": "token_count", "info": {
+            "model_context_window": 828000, "last_token_usage": {"total_tokens": 190440}}}))
+        self.assertAlmostEqual(reader.snapshot()["context"], 23)
+        self.assertEqual(reader.snapshot()["window"], 828000)
+        reader.consume(context("another-model"))
+        self.assertIsNone(reader.snapshot()["context"])
+        self.assertIsNone(reader.snapshot()["window"])
+        reader.consume(event("event_msg", {"type": "token_count", "info": {
+            "model_context_window": 1000000, "last_token_usage": {"total_tokens": 500000}}}))
+        self.assertEqual(reader.snapshot()["context"], 50)
+        reader.consume(event("event_msg", {"type": "token_count", "info": {
+            "model_context_window": 1050000}}))
+        self.assertIsNone(reader.snapshot()["context"])
+        self.assertEqual(reader.snapshot()["window"], 1050000)
+
     def test_tier_and_model_changes_price_each_response(self):
         reader = self.reader()
         reader.consume(context())
@@ -200,6 +218,21 @@ class DisplayTests(TemporaryTest):
                     self.assertTrue(line.endswith("  "))
             if size >= 7:
                 self.assertIn("api", plain[1])
+
+    def test_context_window_column_fits_and_preserves_precision(self):
+        data = {"backend": "api", "model": "demo-model", "context": 23, "cost": "0"}
+        for window, expected in ((828000, "828k"), (1000000, "1M"), (1050000, "1.05M"), (827500, "827,500")):
+            with self.subTest(window=window):
+                header, row = status.render({**data, "window": window}, styled=False)
+                self.assertEqual(header.split()[1:], ["model", "context", "limit", "cost~", "profile"])
+                self.assertEqual(row.split(), ["demo-model", "23%", expected, "$0.00", "api"])
+                self.assertEqual(header.index("limit"), row.index(expected))
+        self.assertNotIn("limit", status.render(data, styled=False)[0].split())
+        header, row = status.render({**data, "window": 828000}, 46, styled=False)
+        self.assertIn("context", header.split())
+        self.assertNotIn("limit", header.split())
+        self.assertIn("23%", row.split())
+        self.assertIn("api", row.split())
 
     def test_subscription_plan_quota_reset_and_stale_mark(self):
         data = {"backend": "subscription", "cost": "0", "limits": {"plan_type": "pro", "primary": {
@@ -566,6 +599,7 @@ def record(kind, payload):
 with (store / ("sessions/rollout-" + name + ".jsonl")).open("a") as f:
     f.write(record("session_meta", {"id": sid, "source": "cli"}))
     f.write(record("turn_context", {"model": "gpt-6-astra", "effort": "high" if name == "api" else "low", "cwd": str(store)}))
+    f.write(record("event_msg", {"type": "token_count", "info": {"model_context_window": 828000, "last_token_usage": {"total_tokens": 190440}}}))
     f.write(record("token_usage_record", {"thread_id": sid, "response_id": "response-" + name, "usage": {"input_tokens": 1000 if name == "api" else 2000, "output_tokens": 100}}))
     f.flush()
     print("Synthetic Codex is running", flush=True)
@@ -620,9 +654,13 @@ with (store / ("sessions/rollout-" + name + ".jsonl")).open("a") as f:
         while time.monotonic() < deadline:
             if select.select([master], [], [], .1)[0]:
                 terminal += os.read(master, 65536)
-                if b"profile" in terminal and b"api" in terminal: break
+                if all(part in terminal for part in (b"profile", b"api", b"limit", b"828k")): break
         self.assertIn(b"profile", terminal)
         self.assertIn(b"api", terminal)
+        self.assertIn(b"context", terminal)
+        self.assertIn(b"limit", terminal)
+        self.assertIn(b"23%", terminal)
+        self.assertIn(b"828k", terminal)
         # Verify terminal SGR output, not just strings stored in tmux options:
         # bare colour names in #[...] look plausible but tmux ignores them.
         attributes = {int(code) for sgr in re.findall(rb"\x1b\[([0-9;]*)m", terminal)

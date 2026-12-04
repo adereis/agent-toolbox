@@ -195,6 +195,7 @@ class Rollout:
             return
         if timestamp(record["timestamp"]) < self.started:
             return  # Old billing, models, and account quotas do not describe this launch.
+        previous_model = self.model
         if kind == "turn_context":
             self.model, self.effort, self.cwd = payload.get("model"), payload.get("effort"), payload.get("cwd")
         elif event == "thread_settings_applied":
@@ -232,11 +233,15 @@ class Rollout:
                 used = info.get("last_token_usage", {}).get("total_tokens")
                 if self.window and used is not None:
                     self.context = min(100, max(0, used / self.window * 100))
+                else:
+                    self.context = None
                 # Older histories only have totals; they cannot price mixed models/tiers reliably.
                 self.totals_seen |= bool(info.get("total_token_usage", {}).get("total_tokens", 0))
             if payload.get("rate_limits") is not None and self.backend == "subscription":
                 self.limits = payload["rate_limits"]
                 self.limit_time = timestamp(record["timestamp"])
+        if self.model != previous_model:
+            self.context = self.window = None  # Wait for the new model's usage sample.
 
     def snapshot(self):
         error = self.cost_error or ("per-response usage unavailable" if self.totals_seen and not self.usage_seen else None)
@@ -361,6 +366,14 @@ def tier_color(value):
     return "red" if value >= 80 else "yellow" if value >= 50 else "green"
 
 
+def format_window(tokens):
+    if tokens >= 1_000_000 and tokens % 10_000 == 0:
+        return f"{tokens / 1_000_000:.2f}".rstrip("0").rstrip(".") + "M"
+    if tokens >= 1000 and tokens % 1000 == 0:
+        return f"{tokens // 1000}k"
+    return f"{tokens:,}"
+
+
 def render(data, columns=160, now=None, styled=True):
     """Two aligned rows; escape both terminal controls and tmux format syntax."""
     now = datetime.now(timezone.utc).timestamp() if now is None else now
@@ -385,14 +398,14 @@ def render(data, columns=160, now=None, styled=True):
     if repo:
         repo = {"root": safe_text(repo["root"]), "prefix": safe_text(repo["prefix"])}
     add("branch", data.get("branch"), "yellow", 2, 18)
-    model = data.get("model") or "waiting"
-    if data.get("window") and data["window"] < 1_000_000:
-        model += f" [{data['window'] // 1000}k]"
-    add("model", model, "green", 8, 28)
+    add("model", data.get("model") or "waiting", "green", 8, 28)
     effort = data.get("effort")
     add("effort", effort, "magenta,dim" if effort == "low" else "magenta,bold" if effort == "max" else "magenta", 3)
     context = data.get("context")
-    add("session", "--" if context is None else f"{context:.0f}%", "default" if context is None else tier_color(context), 9)
+    add("context", "--" if context is None else f"{context:.0f}%", "default" if context is None else tier_color(context), 9)
+    window = data.get("window")
+    if window and window > 0:
+        add("limit", format_window(window), "cyan", 3)
     add("cost~", "n/a" if data.get("cost") is None else f"${Decimal(data['cost']):.2f}", "cyan", 7)
     limits = data.get("limits") or {}
     if data.get("backend") == "subscription":
