@@ -217,6 +217,8 @@ def main(argv=None):
                 target = Path.home() / ".local/bin"
             elif args.harness == "claude-code":
                 target = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / directory)
+            elif args.harness == "agy" and component == "settings":
+                target = Path.home() / ".gemini/antigravity-cli"
             elif args.harness == "agy":
                 target = Path.home() / ".gemini/config"
             else:

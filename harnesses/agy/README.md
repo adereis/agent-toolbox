@@ -8,6 +8,7 @@ Integrations and skills for Google Antigravity (`agy`).
 |-----------|------|-------------|---------------|
 | `whats-new` | Skill | `skills/whats-new` | [Release digest skill](skills/whats-new/SKILL.md) |
 | `agy-whats-new.py` | Script | `scripts/agy-whats-new.py` | Below |
+| `statusline.sh` | Setting | `~/.gemini/antigravity-cli/statusline.sh` | [Statusline](settings/README.md) |
 | `convene` | Command | `~/.local/bin/convene` | [Convene plugin](../claude-code/plugins/convene/README.md) |
 | `global-baseline.md` | Instruction module | `instructions/global-baseline.md` | Below |
 
@@ -17,13 +18,13 @@ Install components using `tools/install.py`:
 
 ```bash
 # Preview links (dry-run)
-python3 tools/install.py --harness agy --scope user --component skills --component scripts
+python3 tools/install.py --harness agy --scope user --component skills --component scripts --component settings
 
 # Apply user-scoped links
-python3 tools/install.py --harness agy --scope user --component skills --component scripts --apply
+python3 tools/install.py --harness agy --scope user --component skills --component scripts --component settings --apply
 ```
 
-* **User scope** installs into `~/.gemini/config/`.
+* **User scope** installs into `~/.gemini/config/` (and `settings` into `~/.gemini/antigravity-cli/`, beside `settings.json`).
 * **Project scope** installs into `<project>/.agents/`.
 
 ## Global baseline

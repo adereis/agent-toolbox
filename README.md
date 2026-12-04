@@ -64,6 +64,7 @@ session.
 | Release digest against local configuration | Codex | [Release digest](harnesses/codex/README.md#release-digest) |
 | Release digest against local configuration | Antigravity (`agy`) | [Antigravity integration](harnesses/agy/README.md#release-digest-agy-whats-newpy) |
 | Statusline, agent panel rows, and quota display | Claude Code | [Settings](harnesses/claude-code/settings/README.md) |
+| Two-row columnar statusline and quota display | Antigravity (`agy`) | [Settings](harnesses/agy/settings/README.md) |
 | Hooks | Claude Code | [Hooks](harnesses/claude-code/hooks/README.md) |
 | Teaching skill | Claude Code, Codex, Antigravity | [Shared workflow](skills/teach/SKILL.md) |
 | Release digest skill | Claude Code, Codex, Antigravity | [Shared workflow](skills/whats-new/SKILL.md) |

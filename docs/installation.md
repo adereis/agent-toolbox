@@ -37,7 +37,7 @@ project-specific skill installation. This installer does not change
 | `skills` | Yes | Yes | Yes | Installs `teach` with native explicit-invocation metadata and the configuration-aware `whats-new` release digest; for Codex and Antigravity also the `convene` operator procedure and the `convene-ask` one-question skill, linked from the plugin |
 | `scripts` | Yes | Yes | Yes | Links harness utilities under `<root>/scripts/` |
 | `hooks` | Yes | Unavailable | Unavailable | Links the remaining hook scripts; registration is manual |
-| `settings` | Yes | Unavailable | Unavailable | Links statusline scripts at the Claude configuration root |
+| `settings` | Yes | Unavailable | Yes | Links statusline scripts at the harness configuration root (`~/.claude` or `~/.gemini/antigravity-cli`) |
 | `prompts` | Yes | Yes | Yes | Links plain text under `<root>/prompts/`; no automatic invocation |
 | `instructions` | Yes | Yes | Yes | Links opt-in modules under `<root>/instructions/`; no policy files overwritten |
 | `profiles` | Unavailable | User scope only | Unavailable | Links `subscription.config.toml` and `api.config.toml` directly into the Codex configuration directory |

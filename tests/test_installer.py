@@ -409,3 +409,14 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual((self.root / ".agents/scripts/codex-code-session-resume.py").resolve(), source)
         self.assertFalse((self.root / ".local/bin/codex-whats-new").exists())
         self.assertTrue((self.root / ".agents/scripts/codex-whats-new.py").is_symlink())
+
+    def test_agy_settings_install_into_antigravity_cli_dir(self):
+        """Antigravity statusline installs beside settings.json, separate from ~/.gemini/config."""
+        result, _, err = self.run_cli(
+            "--harness", "agy", "--scope", "user", "--component", "settings",
+            "--component", "scripts", "--apply")
+        self.assertEqual((result, err), (0, ""))
+        installed = self.root / ".gemini/antigravity-cli/statusline.sh"
+        self.assertEqual(installed.resolve(), REPO / "harnesses/agy/settings/statusline.sh")
+        self.assertFalse((self.root / ".gemini/config/statusline.sh").exists())
+        self.assertTrue((self.root / ".gemini/config/scripts/agy-whats-new.py").is_symlink())
