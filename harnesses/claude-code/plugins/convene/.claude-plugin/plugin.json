@@ -1,7 +1,7 @@
 {
   "name": "convene",
   "description": "Ask another model a question like a subagent, or run multi-seat panels, rooms and fanouts: independent native CLI sessions (Claude Code, Codex, Antigravity) with declared personas, isolation tiers and receipts.",
-  "version": "0.9.0",
+  "version": "0.9.5",
   "author": {
     "name": "Ademar Reis"
   },

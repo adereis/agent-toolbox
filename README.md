@@ -10,7 +10,7 @@ harnesses; each component documents where it works.
 plugin that runs several **independent** coding-agent sessions on the same
 brief and brings back what each wrote, with a receipt for what actually ran.
 Seats are native CLIs (`claude -p`, `codex exec`, `agy`) with a declared persona,
-model, tool set and isolation tier; the foreground Claude is the operator
+model, tool set and context, under the strongest isolation tier the machine has; the foreground Claude is the operator
 that writes the brief, reads the board and synthesizes.
 
 ```
@@ -19,7 +19,9 @@ that writes the brief, reads the board and synthesizes.
 
 That convenes a security reviewer on Codex and a skeptic on Claude over the
 last three commits, each in its own process with no MCP servers, no project
-instruction files and no operator memory, then reports the findings with the
+instruction files and no operator memory (the panel template's `blind`
+context; `project` and `full` give a seat more when the caller wants it),
+then reports the findings with the
 served model, the isolation tier and every warning per seat. Seats run on
 Claude Code, Codex or Antigravity, and the operator can be Claude Code or
 Codex. On Linux with
@@ -38,13 +40,14 @@ Three kinds ship: the one-round **panel**; the **room**, where seats
 discuss a feature over rounds on a shared board, one seat drafts it in its
 own git worktree, and the room critiques and revises the patch; and the
 **fanout**, where N seats implement the same brief blind in their own
-worktrees and the attempts are judged sealed under letters, by the operator
+clones and the attempts are judged sealed under letters, by the operator
 or by a judge seat that sees nothing else, before anyone learns who wrote
 what.
 
 For a single question there is the **ask**. Say "ask this to codex sol" in
 any Claude Code or Codex session, and the session runs `convene ask
-codex/sol "..."` the way it would start a subagent. The answer comes back
+codex/sol --context blind "..."` the way it would start a subagent, choosing
+how much of its own setup the seat carries. The answer comes back
 with its receipt, and `convene ask --to RUN "..."` follows up on the same
 session.
 
