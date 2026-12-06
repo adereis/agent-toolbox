@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
 
 from convene import quota
 from convene.harnesses import (Capabilities, Harness, NETWORK_COMMAND, closed_tools_used,
-                               granted, guard_text, is_family, may_search, model_matches)
+                               guard_text, is_family, may_search, model_matches, opened)
 from convene.storage import read, rows, write
 
 # Claude Code resolves its own aliases to the latest model of each family,
@@ -67,10 +69,10 @@ def resolve_model(model, real_home=None):
 
 # Overrides the operator's settings for the seat only: pins the output style
 # (an Explanatory style makes the model teach instead of answer) and stops
-# lifecycle hooks from running inside a seat unless `hooks` is granted.
+# lifecycle hooks from running inside a seat unless its context is full.
 def settings_flag(seat):
     pinned = {"outputStyle": "default"}
-    if not granted(seat, "hooks"):
+    if not opened(seat, "hooks"):
         pinned["disableAllHooks"] = True
     return ["--settings", json.dumps(pinned)]
 # Loads no setting sources at all, which is what keeps the global CLAUDE.md
@@ -103,11 +105,12 @@ class Claude(Harness):
                                 system_prompt=True, window_pinned=True,
                                 image_generation=False)
     reserved = {
-        "--mcp-config": ("mcp", "grant mcp on the seat; the config then loads beside the "
-                                "account's servers"),
-        "--strict-mcp-config": (None, "grant mcp instead"),
-        "--setting-sources": (None, "grant settings or instructions instead"),
-        "--settings": (None, "grant hooks or settings instead; the output style stays pinned"),
+        "--mcp-config": ("mcp", "set context = \"full\" on the seat; the config then loads "
+                                "beside the operator's servers"),
+        "--strict-mcp-config": (None, "set context on the seat instead"),
+        "--setting-sources": (None, "set context on the seat instead"),
+        "--settings": (None, "set context = \"full\" for hooks and settings; the output "
+                             "style stays pinned"),
         "--tools": (None, "set tools on the seat; web is on unless web = false"),
         "--allowedTools": (None, "set tools on the seat; web is on unless web = false"),
         "--model": (None, "set model on the seat"), "--effort": (None, "set effort on the seat"),
@@ -137,6 +140,21 @@ class Claude(Harness):
 
     def credential_files(self, real_home):
         return []  # the token travels in the environment; the file never enters a seat
+
+    def prepare_full_home(self, private, real):
+        # Claude keeps its global state, the user-scope MCP servers among it,
+        # in .claude.json: inside CLAUDE_CONFIG_DIR when that is set, and at
+        # ~/.claude.json, outside the home the overlay shows, when it is not.
+        # The private home's own copy sits in the upper layer and would hide
+        # the operator's, so the operator's is copied over it each launch.
+        source = (Path(real) / ".claude.json" if os.environ.get(self.home_variable)
+                  else Path.home() / ".claude.json")
+        if source.is_file():
+            shutil.copyfile(source, Path(private) / ".claude.json")
+
+    def masked_in_full(self, real):
+        # The refresh token rotates; the seat gets the access token alone.
+        return {".credentials.json": "{}\n"} if (Path(real) / ".credentials.json").exists() else {}
 
     def credential_env(self, real_home, environ=None):
         """A short-lived access token, never the refresh token.
@@ -175,7 +193,7 @@ class Claude(Harness):
             tools += ",WebSearch,WebFetch"
         return tools
 
-    def command(self, seat, mode, session_id, prompt, cwd):
+    def command(self, seat, mode, session_id, prompt, place):
         tools = self.tool_list(seat)
         prompt = prompt + guard_text(seat)
         args = ["claude", "-p", "--input-format", "stream-json", "--output-format",
@@ -184,14 +202,18 @@ class Claude(Harness):
         if seat.get("compaction", "forbid") == "forbid":
             args += ["--autocompact", str(seat.get("context_window") or MAX_WINDOW)]
         args += settings_flag(seat)
-        if granted(seat, "settings"):
+        if opened(seat, "settings"):
             pass  # every setting source loads, the operator's CLAUDE.md included
-        elif granted(seat, "instructions"):
+        elif opened(seat, "instructions"):
             args += ["--setting-sources", "project"]
         else:
             args += NO_SETTING_SOURCES
-        if not granted(seat, "mcp"):
+        if not opened(seat, "mcp"):
             args += NO_MCP
+        if place.outside():
+            # The seat starts in the repository; its own directory (materials,
+            # outbox, board) is a second working directory beside it.
+            args += ["--add-dir", place.workspace]
         args += list(seat.get("args") or [])
         # Every launch names the model: a resume without it runs the CLI's
         # default, and a resume with the family alone runs the newest one.
@@ -252,7 +274,7 @@ class Claude(Harness):
         if len(init) != 1:
             raise RuntimeError("Claude init row missing or duplicated")
         warnings = []
-        if init[0].get("mcp_servers") and not granted(seat, "mcp"):
+        if init[0].get("mcp_servers") and not opened(seat, "mcp"):
             names = ", ".join(sorted(str(s.get("name", s)) if isinstance(s, dict) else str(s)
                                      for s in init[0]["mcp_servers"]))
             warnings.append(f"context drift: MCP servers loaded that the seat was not given: {names}")

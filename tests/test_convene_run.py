@@ -362,6 +362,14 @@ class GrantTests(unittest.TestCase):
     def argv(self, seat, harness):
         return self.box.calls(seat, harness)[0]["argv"]
 
+    def launched(self, root, seat):
+        """The harness argv a seat's first turn ran, from its launch record.
+
+        Unlike the stub's call log, this is found under every tier, the
+        `none` tier included, where the seat writes to the operator's home.
+        """
+        return read(root / f"records/{seat}/r001/launch.json")["argv"]
+
     def test_the_defaults_open_the_web_and_close_the_rest(self):
         root, _ = self.prepare([{"id": "c", "persona": "quinn-t-shun"},
                                 {"id": "x", "persona": "sec-urity", "harness": "codex",
@@ -382,7 +390,7 @@ class GrantTests(unittest.TestCase):
         self.assertEqual(got["access"], {})
 
     def test_every_codex_seat_closes_what_codex_leaves_open(self):
-        """Sub-agents and image generation on every seat, apps and plugins unless granted.
+        """Sub-agents and image generation on every seat, apps and plugins below full.
 
         Codex's catalog puts most models on multi-agent v2, which ignores
         features.multi_agent=false and offers every seat a tool that spawns a
@@ -395,17 +403,18 @@ class GrantTests(unittest.TestCase):
                   "features.image_generation=false"]
         for tools in harnesses.TOOL_SETS:
             for mode, session in (("start", None), ("resume", "s-1")):
-                for grants in ([], ["mcp"]):
+                for context in harnesses.CONTEXTS:
                     seat = {"id": "x", "model": "gpt-5.5", "effort": "low", "tools": tools,
-                            "grants": grants, "args": []}
-                    with self.subTest(tools=tools, mode=mode, grants=grants):
-                        argv, _ = codex.command(seat, mode, session, "p", self.box.root)
+                            "context": context, "args": []}
+                    place = harnesses.Place(str(self.box.root), str(self.box.root))
+                    with self.subTest(tools=tools, mode=mode, context=context):
+                        argv, _ = codex.command(seat, mode, session, "p", place)
                         for setting in always:
                             self.assertEqual(argv[argv.index(setting) - 1], "-c")
                         for closed in ("features.apps=false", "features.plugins=false",
                                        "features.remote_plugin=false"):
-                            self.assertEqual(closed in argv, not grants,
-                                             "the mcp grant keeps the apps and plugins, "
+                            self.assertEqual(closed in argv, context != "full",
+                                             "a full context keeps the apps and plugins, "
                                              "as Claude's keeps its servers")
 
     def test_a_tool_free_codex_seat_names_its_tools_off_and_answers(self):
@@ -423,78 +432,96 @@ class GrantTests(unittest.TestCase):
             self.assertIn(f"features.{feature}=false", argv)
         self.assertFalse([a for a in argv if a.startswith("tools.")])
 
-    def test_every_grant_changes_both_harnesses_and_is_recorded_as_a_fact(self):
-        root, frozen = self.prepare(
-            [{"id": "c", "persona": "quinn-t-shun"},
-             {"id": "x", "persona": "sec-urity", "harness": "codex", "model": "gpt-5.5",
-              "effort": "low"}],
-            grants=["mcp", "settings", "instructions", "hooks"], web=False)
-        round_.run(root)
-        claude, codex = self.argv("c", "claude"), self.argv("x", "codex")
-        self.assertNotIn("--strict-mcp-config", claude)
-        self.assertNotIn("--setting-sources", claude)
-        self.assertNotIn("disableAllHooks", claude[claude.index("--settings") + 1])
-        self.assertNotIn("WebSearch", claude[claude.index("--tools") + 1])
-        for flag in ("--ignore-user-config", "--ignore-rules", "project_doc_max_bytes=0",
-                     "features.apps=false"):
-            self.assertNotIn(flag, codex)
-        self.assertIn('web_search="disabled"', codex)
-        got = read(root / "records/c/r001/receipt.json")
-        self.assertEqual(got["access"]["grants"], ["mcp", "settings", "instructions", "hooks"])
-        self.assertEqual(got["access"]["web"], "closed")
-        self.assertFalse([w for w in got["warnings"] if "web" in w or "grant" in w])
-        self.assertIn("[no web]", board.text(root, frozen))
+    def test_each_context_opens_what_it_names_on_both_harnesses(self):
+        expected = {
+            # context: (Claude setting sources, Claude strict MCP, Claude hooks off,
+            #           Codex flags present)
+            "blind": ("", True, True, {"--ignore-user-config", "--ignore-rules",
+                                       "project_doc_max_bytes=0", "features.apps=false"}),
+            "project": ("project", True, True, {"--ignore-user-config", "features.apps=false"}),
+            "full": (None, False, False, set()),
+        }
+        codex_flags = {"--ignore-user-config", "--ignore-rules", "project_doc_max_bytes=0",
+                       "features.apps=false"}
+        for context, (sources, strict, hooks_off, present) in expected.items():
+            with self.subTest(context=context):
+                root, frozen = self.prepare(
+                    [{"id": "c", "persona": "quinn-t-shun"},
+                     {"id": "x", "persona": "sec-urity", "harness": "codex",
+                      "model": "gpt-5.5", "effort": "low"}],
+                    context=context, isolation="none", workspace="repo-ro")
+                round_.run(root)
+                claude, codex = self.launched(root, "c"), self.launched(root, "x")
+                if sources is None:
+                    self.assertNotIn("--setting-sources", claude)
+                else:
+                    self.assertEqual(claude[claude.index("--setting-sources") + 1], sources)
+                self.assertEqual("--strict-mcp-config" in claude, strict)
+                self.assertEqual("disableAllHooks" in claude[claude.index("--settings") + 1],
+                                 hooks_off)
+                self.assertEqual({f for f in codex_flags if f in codex}, present)
+                got = read(root / "records/c/r001/receipt.json")
+                self.assertEqual(got["context"], context)
+                self.assertFalse([w for w in got["warnings"] if "context" in w])
 
-    def test_instructions_alone_keeps_the_operator_settings_out(self):
-        root, _ = self.prepare([{"id": "c", "persona": "quinn-t-shun", "grants": ["instructions"]}])
+    def test_a_project_seat_starts_in_the_repository_and_is_told_where_its_files_are(self):
+        root, _ = self.prepare([{"id": "c", "persona": "quinn-t-shun"},
+                                {"id": "x", "persona": "sec-urity", "harness": "codex",
+                                 "model": "gpt-5.5", "effort": "low", "tools": "write"}],
+                               context="project", workspace="repo-ro")
         round_.run(root)
+        work = environment_of(root) / "work"
+        for seat in ("c", "x"):
+            launch = read(root / f"records/{seat}/r001/launch.json")
+            self.assertEqual(launch["cwd"], str(self.box.project))
+            self.assertEqual(launch["isolation"]["workspace"], str(work / seat))
+            prompt = (root / f"records/{seat}/r001/prompt.md").read_text()
+            self.assertTrue(prompt.startswith(
+                f"You start in the repository, read-only, at {self.box.project}"), prompt[:200])
+            self.assertIn(f"Your own directory is {work / seat}", prompt)
         claude = self.argv("c", "claude")
-        self.assertEqual(claude[claude.index("--setting-sources") + 1], "project")
-        self.assertIn("--strict-mcp-config", claude)
+        self.assertEqual(claude[claude.index("--add-dir") + 1], str(work / "c"))
+        codex = self.argv("x", "codex")
+        self.assertIn(f'sandbox_workspace_write.writable_roots=["{work / "x"}"]', codex)
 
-    def test_granted_tools_pass_the_receipt_checks(self):
-        root, _ = self.prepare([{"id": "c", "persona": "quinn-t-shun", "grants": ["mcp"]},
-                                {"id": "w", "persona": "sec-urity"}],
-                               brief={"text": "[[stub:mcp]] Review."})
-        (environment_of(root) / "work/w/START.md").write_text("[[stub:web]] Review.\n")
-        # The standing assignment is hashed, so edit the frozen digest to match
-        # this deliberate test edit rather than defeating the check.
-        from convene.storage import digest, write
-        _, frozen = runs.load(root)
-        for seat in frozen["seats"]:
-            if seat["id"] == "w":
-                seat["start_sha256"] = digest(environment_of(root) / "work/w/START.md")
-        write(root / "plan.json", frozen)
-        write(root / "plan-digest.json", {"sha256": digest(root / "plan.json")})
-        round_.run(root)
-        self.assertEqual(read(root / "records/c/r001/receipt.json")["status"], "answered")
-        self.assertEqual(read(root / "records/c/r001/receipt.json")["tools_used"],
-                         ["mcp__gmail__send_message"])
-        self.assertEqual(read(root / "records/w/r001/receipt.json")["status"], "answered")
+    def test_a_context_is_required_and_checked_against_the_seat(self):
+        for fields, message in (
+                ({"context": None}, r"has none; every seat needs a context(?s:.*)blind: "),
+                ({"context": "everything"}, "has 'everything'"),
+                ({"context": "project", "workspace": "none"}, "gives the seat no repository")):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, message):
+                self.prepare([{"id": "c", "persona": "quinn-t-shun"}], **fields)
+        root, frozen = self.prepare([{"id": "c", "persona": "quinn-t-shun", "context": "full",
+                                      "isolation": "none"}], context=None)
+        self.assertEqual(frozen["seats"][0]["context"], "full", "a seat may name its own")
+
+    def test_full_needs_the_overlay_the_private_home_tier_cannot_mount(self):
+        with self.assertRaisesRegex(ValueError, "needs the enforced tier"):
+            self.prepare([{"id": "c", "persona": "quinn-t-shun", "context": "full"}])
 
     def test_extra_args_and_environment_pass_through(self):
         root, _ = self.prepare([{"id": "c", "persona": "quinn-t-shun",
-                                 "args": ["--mcp-config", "/x/mcp.json"],
+                                 "args": ["--append-system-prompt", "Be brief."],
                                  "env": ["SECRET_FROM_OPERATOR"]},
                                 {"id": "x", "persona": "sec-urity", "harness": "codex",
                                  "model": "gpt-5.5", "effort": "low"}],
-                               codex_args=["-c", 'mcp_servers.docs.command="docs"'],
-                               grants=["mcp"], brief={"text": "[[stub:canary]] Review."})
+                               codex_args=["-c", 'tui.theme="dark"'],
+                               brief={"text": "[[stub:canary]] Review."})
         round_.run(root)
-        claude, codex = self.argv("c", "claude"), self.argv("x", "codex")
-        self.assertEqual(claude[claude.index("--mcp-config") + 1], "/x/mcp.json")
-        self.assertIn('mcp_servers.docs.command="docs"', codex)
+        claude, codex = self.launched(root, "c"), self.launched(root, "x")
+        self.assertEqual(claude[claude.index("--append-system-prompt") + 1], "Be brief.")
+        self.assertIn('tui.theme="dark"', codex)
         self.assertEqual(self.box.calls("c", "claude")[0]["env"]["SECRET_FROM_OPERATOR"],
                          "must-not-leak")
         self.assertIsNone(self.box.calls("x", "codex")[0]["env"]["SECRET_FROM_OPERATOR"])
         access = read(root / "records/c/r001/receipt.json")["access"]
-        self.assertEqual(access["args"], ["--mcp-config", "/x/mcp.json"])
+        self.assertEqual(access["args"], ["--append-system-prompt", "Be brief."])
         self.assertEqual(access["env"], ["SECRET_FROM_OPERATOR"])
-        self.assertIn("args --mcp-config /x/mcp.json; env SECRET_FROM_OPERATOR",
+        self.assertIn("args --append-system-prompt Be brief.; env SECRET_FROM_OPERATOR",
                       round_.access_text(access))
         self.assertIn("SECRET_FROM_OPERATOR", read(root / "records/c/r001/launch.json")["environment"])
 
-    def test_args_cannot_open_a_door_without_its_grant(self):
+    def test_args_cannot_open_what_the_context_keeps_closed(self):
         for seats in (
             [{"id": "c", "persona": "quinn-t-shun", "args": ["--mcp-config", "/x"]}],
             [{"id": "c", "persona": "quinn-t-shun", "args": ["--tools", "Bash"]}],
@@ -504,7 +531,7 @@ class GrantTests(unittest.TestCase):
               "effort": "low", "args": ['-cweb_search="live"']}],
         ):
             with self.subTest(args=seats[0]["args"]), \
-                 self.assertRaisesRegex(ValueError, "in args: (grant|set)"):
+                 self.assertRaisesRegex(ValueError, "in args: set"):
                 self.prepare(seats)
 
     def test_args_cannot_reopen_what_every_codex_seat_closes(self):
@@ -518,16 +545,12 @@ class GrantTests(unittest.TestCase):
                       "effort": "low", "args": args}]
             with self.subTest(args=args), self.assertRaisesRegex(ValueError, "in args: "):
                 self.prepare(seats)
-        seats[0].update(args=["--enable", "apps"], grants=["mcp"])
+        seats[0].update(args=["--enable", "apps"], context="full", isolation="none")
         self.assertEqual(self.prepare(seats)[1]["seats"][0]["args"], ["--enable", "apps"])
 
-    def test_unknown_grant_names_the_known_ones(self):
-        with self.assertRaisesRegex(ValueError, r"unknown grants \['network'\].*mcp \("):
-            self.prepare([{"id": "c", "persona": "quinn-t-shun", "grants": ["network"]}])
-
     def test_a_retired_spelling_is_refused_with_its_replacement(self):
-        for fields, message in (({"grants": ["web"]}, "web is on by default"),
-                                ({"grants": ["images"]}, "`images = true`"),
+        for fields, message in (({"grants": ["web"]}, "`grants` is gone(?s:.*)web is on"),
+                                ({"grants": ["mcp"]}, "context = \"full\""),
                                 ({"tools": "research"}, "write tools = \"read\""),
                                 ({"web": "yes"}, "web must be true or false")):
             with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, message):
@@ -535,12 +558,12 @@ class GrantTests(unittest.TestCase):
 
     def test_prepare_overrides_win_and_are_recorded(self):
         root, frozen = self.prepare([{"id": "c", "persona": "quinn-t-shun"}],
-                                    _overrides={"grants": ["hooks"], "tools": "write",
-                                                "web": False})
-        self.assertEqual(frozen["seats"][0]["grants"], ["hooks"])
+                                    _overrides={"context": "project", "tools": "write",
+                                                "web": False}, workspace="repo-ro")
+        self.assertEqual(frozen["seats"][0]["context"], "project")
         self.assertEqual(frozen["seats"][0]["tools"], "write")
         self.assertIs(frozen["seats"][0]["web"], False)
-        self.assertEqual(frozen["overrides"], {"grants": ["hooks"], "tools": "write",
+        self.assertEqual(frozen["overrides"], {"context": "project", "tools": "write",
                                                "web": False})
 
     def test_config_files_supply_defaults_in_order(self):
@@ -564,6 +587,11 @@ class GrantTests(unittest.TestCase):
         project.write_text('colour = "blue"\n')
         with self.assertRaisesRegex(ValueError, "unknown keys \\['colour'\\]"):
             self.prepare([{"id": "c", "persona": "quinn-t-shun"}])
+        for line, message in (('context = "full"\n', "chosen for each run"),
+                              ('grants = ["mcp"]\n', "`grants` is gone")):
+            project.write_text(line)
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError, message):
+                self.prepare([{"id": "c", "persona": "quinn-t-shun"}])
 
 
 class CodexInventoryTests(unittest.TestCase):
@@ -605,7 +633,8 @@ class CodexInventoryTests(unittest.TestCase):
             self.assertNotIn(flag, asked["argv"], "only settings travel")
 
     def test_a_granted_seat_records_what_it_holds_as_a_fact(self):
-        root, _ = self.run_seat(grants=["mcp"], args=["-c", 'mcp_servers.docs.command="docs"'])
+        root, _ = self.run_seat(context="full", isolation="none",
+                                args=["-c", 'mcp_servers.docs.command="docs"'])
         got = read(root / "records/x/r001/receipt.json")
         self.assertEqual(got["status"], "answered", got.get("error"))
         self.assertEqual(got["mcp_servers"], {"codex_apps": 2, "docs": 0},
@@ -617,7 +646,7 @@ class CodexInventoryTests(unittest.TestCase):
     def test_a_seat_holding_a_server_is_refused_before_its_turn(self):
         """A release that ignored features.apps would hand the seat the account's apps."""
         root, results = self.run_seat(env=self.passthrough("CONVENE_STUB_APPS", "1"))
-        self.assertRegex(results["x"], r"^stopped: .*without the mcp grant: codex_apps \(2 tools\)")
+        self.assertRegex(results["x"], r'^stopped: .*under context = "blind": codex_apps \(2 tools\)')
         self.assertIn("no model was called", results["x"])
         self.assertEqual(self.box.calls("x", "codex"), [], "the turn never started")
         self.assertFalse((root / "records/x/r001/events.jsonl").exists())
@@ -638,9 +667,11 @@ class CodexInventoryTests(unittest.TestCase):
         self.assertEqual(got["status"], "answered", got.get("error"))
         self.assertEqual(got["mcp_servers"], {})
         self.assertTrue((self.box.home / ".codex/config.toml").exists(), "left where it was")
-        # With `settings` the seat reads that config, so the server is its own.
-        _, results = self.run_seat(isolation="none", grants=["settings"])
-        self.assertIn("without the mcp grant: fictional (0 tools)", results["x"])
+        # Under full context the seat reads that config, so the server is its own.
+        root, _ = self.run_seat(isolation="none", context="full")
+        got = read(root / "records/x/r001/receipt.json")
+        self.assertEqual(got["status"], "answered", got.get("error"))
+        self.assertEqual(got["mcp_servers"].get("fictional"), 0, got["mcp_servers"])
 
     def test_only_settings_travel_to_the_app_server(self):
         argv = ["codex", "exec", "--ignore-user-config", "-m", "m", "-c", "a=b", "-s",

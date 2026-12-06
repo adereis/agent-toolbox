@@ -1,6 +1,6 @@
 ---
 description: Convene a room of seats to discuss a feature over rounds on a shared board, draft it in a worktree, critique and revise it
-argument-hint: "discuss | [seat=harness/model ...] [--persona ID ...] [rounds=N] [grant=mcp] [no-web] brief text"
+argument-hint: "discuss | [seat=harness/model ...] [--persona ID ...] [rounds=N] [context=blind|project|full] [no-web] brief text"
 disable-model-invocation: true
 ---
 
@@ -10,7 +10,7 @@ Read the operator procedure first: `${CLAUDE_PLUGIN_ROOT}/skills/convene/SKILL.m
 Do not start a run on your own reading of a partial invocation. Follow the
 operator procedure's step 4: state the plan — range or brief, every seat as
 `harness/model` with its persona, the isolation tier each resolves to, the
-tool set, any grants, the round budget — then ask and wait. Run
+context and tool set, the round budget — then ask and wait. Run
 immediately only when the invocation already names both the work and the
 seats. A bare invocation, or one that opens with `discuss`, is a request to
 design the run together: propose, take corrections, run once accepted.
@@ -28,7 +28,9 @@ Interpret them as:
 - `--persona ID` (repeatable) assigns personas in order;
 - `rounds=N` sets the total; the template's four phases (discuss, draft,
   critique, revise) are kept and the extra rounds go to `discuss`;
-- `grant=...` opens doors for every seat (see the skill);
+- `context=...` sets every seat's context (`prepare --context`; see the
+  skill); without it the template's choice stands: `blind` discussants
+  and a `project` drafter;
 - everything else is the brief: the feature to design and draft.
 
 Then:

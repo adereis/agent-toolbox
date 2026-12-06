@@ -236,6 +236,147 @@ class BwrapArgvTests(unittest.TestCase):
         self.assertEqual(found, [self.box.root / "bin", self.box.root / "opt/current/bin"])
 
 
+class FullContextTests(unittest.TestCase):
+    """`context = "full"`: the operator's harness home, read-only, under the seat's own."""
+
+    def setUp(self):
+        self.box = Sandbox(self, fake_bwrap=True)
+        self.real = self.box.home / ".claude"
+        (self.real / "CLAUDE.md").write_text("operator instructions\n")
+        self.shared = self.box.home / "checkout/instructions"
+        self.shared.mkdir(parents=True)
+        (self.shared / "baseline.md").write_text("shared baseline\n")
+        (self.real / "instructions").mkdir()
+        (self.real / "instructions/baseline.md").symlink_to(self.shared / "baseline.md")
+        (self.real / "skills").mkdir()
+        (self.real / "skills/tool").symlink_to(self.shared)
+        (self.box.home / ".claude.json").write_text('{"mcpServers": {"docs": {}}}')
+
+    def wrap(self, harness_name="claude", start_in=None):
+        harness = harnesses.get(harness_name)
+        work = self.box.root / "work"
+        (work / "materials").mkdir(parents=True, exist_ok=True)
+        with patch.object(bwrap.sys, "platform", "linux"):
+            return isolation.get("enforced").wrap(
+                [harness_name], harness=harness, seat_home=self.box.root / "seat-home",
+                workspace=work, project_root=self.box.project, repo_ro=True,
+                start_in=start_in, context="full")
+
+    def test_the_operator_home_is_the_lower_layer_and_the_seat_writes_its_own(self):
+        launched = self.wrap()
+        argv, home = launched.argv, str(self.box.home)
+        at = argv.index("--overlay-src")
+        self.assertEqual(argv[at:at + 6], ["--overlay-src", str(self.real), "--overlay",
+                                           str(self.box.root / "seat-home/claude"),
+                                           str(self.box.root / "seat-home/.overlay-work/claude"),
+                                           f"{home}/.claude"])
+        self.assertNotIn(f"{home}/.claude", [argv[i + 2] for i, a in enumerate(argv)
+                                             if a == "--bind"], "no plain bind beside it")
+        mask = argv.index(f"{home}/.claude/.credentials.json")
+        self.assertEqual(argv[mask - 2], "--ro-bind")
+        self.assertGreater(mask, at, "the mask lies over the overlay")
+        self.assertEqual(Path(argv[mask - 1]).read_text(), "{}\n",
+                         "the rotating refresh token never reaches the seat")
+        self.assertEqual(launched.env["CLAUDE_CODE_OAUTH_TOKEN"], "sk-ant-oat-fake-access")
+        copied = self.box.root / "seat-home/claude/.claude.json"
+        self.assertEqual(json.loads(copied.read_text()), {"mcpServers": {"docs": {}}})
+        overlay = launched.attestation["harness_home_overlay"]
+        self.assertEqual(overlay["lower"], str(self.real))
+        self.assertEqual(overlay["masked"], [".credentials.json"])
+
+    def test_links_out_of_the_home_are_bound_read_only_at_their_own_path(self):
+        launched = self.wrap()
+        argv = launched.argv
+        at = argv.index(str(self.shared))
+        self.assertEqual(argv[at - 1:at + 2], ["--ro-bind", str(self.shared), str(self.shared)])
+        self.assertEqual(launched.attestation["harness_home_overlay"]["link_targets"],
+                         [str(self.shared)], "a bound directory covers the file inside it")
+
+    def test_the_link_scan_skips_history_and_the_runtime_directory(self):
+        (self.real / "projects").mkdir()
+        elsewhere = self.box.root / "elsewhere.md"
+        elsewhere.write_text("x")
+        (self.real / "projects/note.md").symlink_to(elsewhere)
+        (self.real / "bus").symlink_to(f"/run/user/{os.getuid()}")
+        (self.real / "own.md").symlink_to(self.real / "CLAUDE.md")
+        (self.real / "dangling.md").symlink_to(self.box.root / "missing.md")
+        self.assertEqual(bwrap.outward_links(self.real), [self.shared])
+
+    def test_a_missing_home_is_refused_by_name(self):
+        shutil.rmtree(self.real)
+        with self.assertRaisesRegex(RuntimeError, r"\.claude does not exist; run claude once"):
+            self.wrap()
+
+    def test_the_private_home_tier_refuses_full_with_the_alternative(self):
+        with self.assertRaisesRegex(RuntimeError, "needs the enforced tier.*dnf install bubblewrap"):
+            isolation.get("private-home").wrap(
+                ["claude"], harness=harnesses.get("claude"), seat_home=self.box.root / "s",
+                workspace=self.box.root, project_root=self.box.project, repo_ro=False,
+                context="full")
+
+
+class PlacementTests(unittest.TestCase):
+    """Where a seat starts, as the seat sees it, under each tier."""
+
+    def test_the_jail_moves_the_workspace_and_a_clone_inside_it(self):
+        tier, home = isolation.get("enforced"), Path.home()
+        work = Path("/state/work/s")
+        self.assertEqual(tier.place(work), harnesses.Place(str(home / "workspace"),
+                                                           str(home / "workspace")))
+        self.assertEqual(tier.place(work, work / "repo").cwd, str(home / "workspace/repo"))
+        self.assertEqual(tier.place(work, Path("/src/project")),
+                         harnesses.Place("/src/project", str(home / "workspace")))
+        self.assertTrue(tier.place(work, Path("/src/project")).outside())
+
+    def test_the_other_tiers_see_host_paths(self):
+        for name in ("private-home", "none"):
+            with self.subTest(tier=name):
+                place = isolation.get(name).place(Path("/w"), Path("/src/p"))
+                self.assertEqual(place, harnesses.Place("/src/p", "/w"))
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("/usr/bin/bwrap"),
+                     "needs the real bubblewrap")
+class RealFullContextTests(unittest.TestCase):
+    """A full-context seat in a real jail reads the operator's home and writes its own."""
+
+    def setUp(self):
+        self.box = Sandbox(self)
+        real = self.box.home / ".claude"
+        (real / "CLAUDE.md").write_text("operator instructions\n")
+        shared = self.box.home / "checkout/baseline.md"
+        shared.parent.mkdir()
+        shared.write_text("shared baseline\n")
+        (real / "linked.md").symlink_to(shared)
+        os.environ["CONVENE_STUB_FULL"] = "1"
+        self.addCleanup(os.environ.pop, "CONVENE_STUB_FULL", None)
+
+    def test_reads_through_the_overlay_and_never_writes_the_operators_home(self):
+        root, _ = plan.prepare(self.box.plan(
+            seats=[{"id": "s", "persona": "quinn-t-shun", "isolation": "enforced",
+                    "workspace": "repo-ro", "env": ["CONVENE_STUB_FULL"]}],
+            context="full", brief={"text": "[[stub:canary]] Review."}),
+            project_root=self.box.project, range_spec="HEAD~1..HEAD")
+        played, why = round_.run(root)
+        got = read(root / "records/s/r001/receipt.json")
+        self.assertEqual(got["status"], "answered", (played, got.get("error"),
+                         (root / "records/s/r001/stderr.log").read_text()))
+        answer = (root / "records/s/r001/answer.md").read_text()
+        self.assertIn("FULLCONF=operator_instructions", answer)
+        self.assertIn("LINKED=shared_baseline", answer, "the outward link resolves inside")
+        self.assertIn("CREDS={}", answer, "the credentials file is masked")
+        self.assertIn("WROTE=ok", answer)
+        self.assertIn(f"CWD={self.box.project}", answer, "a full seat starts in the repository")
+        self.assertFalse((self.box.home / ".claude/seat-wrote.txt").exists(),
+                         "the operator's home is the read-only lower layer")
+        private = environment_of(root) / "homes/s/claude"
+        self.assertTrue((private / "seat-wrote.txt").exists(), "writes land in the seat's home")
+        self.assertTrue(list((private / "projects").rglob("*.jsonl")),
+                        "the session landed in the seat's own home")
+        self.assertFalse((self.box.home / ".claude/projects").exists())
+        self.assertEqual(got["context"], "full")
+
+
 @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("/usr/bin/bwrap"),
                      "needs the real bubblewrap")
 class RealJailTests(unittest.TestCase):
@@ -544,6 +685,26 @@ class JailInvariantTests(unittest.TestCase):
         binds = [i for i, a in enumerate(argv) if a == "--bind"]
         self.assertEqual(argv[binds[-1] + 2], launched.attestation["writable"][0],
                          "the writable workspace is the last bind")
+        # Under full context the operator's home is the overlay's read-only
+        # lower layer, with its rotating credential masked.
+        (self.box.home / ".claude/x").symlink_to(self.box.project)
+        with patch.object(bwrap.sys, "platform", "linux"):
+            full = isolation.get("enforced").wrap(
+                ["claude"], harness=harness, seat_home=self.box.root / "seat-full",
+                workspace=self.box.root / "work-claude", project_root=self.box.project,
+                repo_ro=False, context="full")
+        argv = full.argv
+        at = argv.index("--overlay-src")
+        self.assertEqual(argv[at + 1], str(self.box.home / ".claude"))
+        self.assertEqual(argv[at + 3], str(self.box.root / "seat-full/claude"), "the upper")
+        self.assertLess(argv.index(home), at)
+        mask = argv.index(f"{home}/.claude/.credentials.json")
+        self.assertEqual(argv[mask - 2], "--ro-bind")
+        link = argv.index(str(self.box.project))
+        self.assertEqual(argv[link - 1:link + 2], ["--ro-bind", str(self.box.project),
+                                                  str(self.box.project)])
+        binds = [i for i, a in enumerate(argv) if a == "--bind"]
+        self.assertEqual(argv[binds[-1] + 2], full.attestation["writable"][0])
 
     def test_j3(self):
         _, _, launched = self.wrap()

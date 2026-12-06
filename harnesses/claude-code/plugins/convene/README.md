@@ -39,7 +39,7 @@ Say "ask this to codex sol" in any session, and the plugin's `ask` skill
 runs it the way the session would start a subagent:
 
 ```bash
-convene ask codex/sol "Is the retry loop in src/net.py bounded on timeout?"
+convene ask codex/sol --context blind "Is the retry loop in src/net.py bounded on timeout?"
 convene ask --to 2026-11-15-ask-is-the-retry-loop-in-src-net-py-bounded "And at zero?"
 ```
 
@@ -48,12 +48,19 @@ on the newest Sol, and prints its answer. After the answer come one
 receipt line, what the seat was given beyond the defaults, every warning,
 and the follow-up command. The second line
 is that follow-up. The seat resumes its own session on the same model
-version, so it remembers the question. The seat is closed like every
-seat: web search on, no MCP servers, no operator settings or instruction
-files, and the strongest isolation tier the machine has. From a git checkout it
-reads the repository read-only, and `--no-repo` withholds it. Outside a
-checkout the seat gets no files, and a directory holding the home
-directory is never bound into a seat.
+version, so it remembers the question.
+
+`--context` is required on every new ask, because only the asking session
+knows whether it wants an independent opinion or a helper that works the
+way it does. `blind` gives the seat the question and its files only,
+`project` adds the repository's instruction files, and `full` adds the
+operator's own harness setup (see
+[Context, scope and abilities](#context-scope-and-abilities)). A follow-up
+keeps its ask's context. Web search is on, and the seat runs under the
+strongest isolation tier the machine has. From a git checkout it reads the
+repository read-only, and `--no-repo` withholds it. Outside a checkout the
+seat gets no files, and a directory holding the home directory is never
+bound into a seat.
 
 The seat is `HARNESS` or `HARNESS/FAMILY`: `codex/sol`, `codex/terra`,
 `claude/opus`, `agy/neon`, `agy/carbon`. Its persona defaults to `consultant`,
@@ -149,8 +156,8 @@ In Claude Code:
 Start with `discuss` when the run is not settled yet. The operator then
 designs the run with you in conversation and runs nothing until you accept
 the plan. The plan names the range or brief, each seat as `harness/model`
-with its persona, the isolation tier each seat resolves to, the tool set
-and any grants, the round budget, and how many seats run at once. Correct
+with its persona, the isolation tier each seat resolves to, each seat's
+context and tool set, the round budget, and how many seats run at once. Correct
 any of it by answering, for example by moving a seat to another harness or
 asking for a different persona. Whatever follows `discuss` is a starting
 point, not the whole plan: `/convene:panel discuss HEAD~3..HEAD` fixes the
@@ -281,16 +288,25 @@ cache, the run refuses every further turn and promotion by name, and
 
 ## What a seat gets, and what it cannot reach
 
-Every seat is launched with the harness flags that remove the operator's
-layer: no setting sources (so no global `CLAUDE.md`), a pinned output style,
-no hooks, no MCP servers, no project instruction files for Codex
-(`project_doc_max_bytes=0`, `--ignore-rules`), a personality pin, and a
-tool allow-list. A Codex seat also turns off what Codex turns on by
+Seats are trusted as much as the session that started them. Isolation
+exists for two reasons only. It keeps an opinion independent of the
+caller's hypotheses, and it keeps a seat focused on the scope it was given
+instead of spending tokens elsewhere.
+
+Below `context = "full"`, a seat is launched with the harness flags that
+remove the operator's layer: no user setting sources (so no global
+`CLAUDE.md`), a pinned output style, no hooks, no MCP servers, no Codex
+user config, a personality pin, and a tool allow-list. Under `blind`,
+project instruction files are off as well (`--setting-sources ""`, and
+for Codex `project_doc_max_bytes=0` and `--ignore-rules`). In every
+context a seat's output style and personality stay pinned. Unless the
+context is `full`, a Codex seat also turns off what Codex turns on by
 default: the account's connected apps (`features.apps=false`), which
-arrive with the login rather than from any file; the account's plugins
+arrive with the login rather than from any file, and the account's plugins
 (`features.plugins=false`, `features.remote_plugin=false`), which would
-otherwise install into every seat's private home on each launch; image
-generation; and sub-agents. Codex offers most models a `spawn_agent` tool that
+otherwise install into every seat's private home on each launch. Image
+generation stays off unless `images = true`, and sub-agents stay off in
+every context. Codex offers most models a `spawn_agent` tool that
 `features.multi_agent=false` does not remove, so every Codex seat is
 limited to one thread, itself, and a spawn fails. Without that limit a seat
 could hand its work to a model its receipt never names. Raw `codex_args`
@@ -298,9 +314,9 @@ cannot reopen any of these.
 
 Codex has no start-up event that names what it loaded, so before each Codex
 turn the engine asks Codex's own app server, inside the seat's wrapper and
-under its settings, which MCP servers the seat would hold. Without the
-`mcp` grant, any server refuses the turn before a model is called, and so
-does an inventory that cannot be read. With the grant, the servers are
+under its settings, which MCP servers the seat would hold. Below
+`context = "full"`, any server refuses the turn before a model is called,
+and so does an inventory that cannot be read. Under `full`, the servers are
 recorded in the receipt's `access` and printed on its `gave:` line. The protocol is marked experimental in Codex, so a
 release that changes it stops Codex seats by name rather than letting them
 run unchecked.
@@ -333,40 +349,78 @@ Codex seat in `private-home` gets `auth.json` copied 0600 into its private
 home for the turn and removed afterwards; in `enforced` the file is bound
 read-only.
 
-## Opening doors on purpose
+## Context, scope and abilities
 
-Everything above is the default. A seat that needs more says so, and the
-receipt says it was granted:
+Three choices shape a seat. Its context is what it knows besides the
+brief, its workspace is which files it sees, and its abilities are what it
+can do.
+
+The context is chosen by the caller for every run and is never a default.
+A plan names it at the top or on each seat, `convene ask` takes
+`--context`, and a config file that sets it is refused. A panel that wants
+an unbiased second opinion and an ask that offloads a task the way the
+caller's own subagent would need opposite answers, and no default can know
+which one the caller wants.
+
+| `context` | The seat loads | Choose it for |
+|---|---|---|
+| `blind` | the brief, its materials and its workspace, nothing else | second opinions, review panels, fanouts: an opinion that must not inherit the caller's assumptions |
+| `project` | `blind` plus the repository's instruction files (`CLAUDE.md`, `AGENTS.md`, Codex rules), found the way the harness always finds them | work that should follow the repository's conventions without the operator's personal setup |
+| `full` | `project` plus the operator's harness home: settings, global instructions, memory, skills, plugins, MCP servers and hooks | offloading a task to a helper that works as the caller's own session would |
+
+`project` needs a repository workspace (`repo-ro` or `worktree`). Under
+`project` and `full`, a seat starts in the repository (the read-only
+checkout, or its own clone), so its harness discovers the instruction
+files there. Its own directory, holding `materials/`, `outbox/` and
+`board/`, is then a second working directory, and the prompt names its
+absolute path.
+
+Under the enforced tier, `full` shows the seat the operator's harness home
+through an overlay. The real home is the read-only lower layer, and the
+seat's private home is the upper layer, so whatever the seat writes
+(sessions, memory, plugin caches) lands in its own home and is removed by
+`prune`. Claude's `.credentials.json` is masked with an empty file there,
+because a seat refreshing its rotating token would revoke the operator's;
+the seat still gets the access token as before. A link from the home to a
+checkout elsewhere (a global instruction file, a hook, a skill) is bound
+read-only at its own path, so it resolves inside the jail. The
+`private-home` tier has no overlay, so it refuses `full` by name. The
+judge of a fanout may not take `full`, because the operator's memory may
+hold the run it is judging.
+
+| `context` | Claude seat | Codex seat |
+|---|---|---|
+| `blind` | `--setting-sources ""`, an empty strict MCP config, hooks off | `--ignore-user-config`, `--ignore-rules`, `project_doc_max_bytes=0`, apps and plugins off |
+| `project` | `--setting-sources project`, an empty strict MCP config, hooks off | `--ignore-user-config`, apps and plugins off; `AGENTS.md` and rules load |
+| `full` | every setting source, the operator's MCP servers and hooks | `config.toml`, apps, plugins and MCP servers |
+
+An agy seat reads its private `~/.gemini` under `blind` and `project`, and
+the operator's through the overlay under `full`.
+
+The abilities and the escape hatches:
 
 | Where | Field | Effect |
 |---|---|---|
-| plan, seat, config file, `prepare --grant` | `grants = ["mcp", "settings", "instructions", "hooks"]` | named doors, mapped per harness (below) |
 | plan, seat, config file, `prepare --no-web` / `--images` | `web = false`, `images = true` | web search and fetch (on by default), image generation (off by default) |
-| plan, seat, config file | `claude_args = [...]`, `codex_args = [...]`, `agy_args = [...]` (a seat may write `args`) | raw arguments appended to that harness's command line, for anything without a name: `--mcp-config path`, `-c mcp_servers.x.command=...` |
+| plan, seat, config file | `claude_args = [...]`, `codex_args = [...]`, `agy_args = [...]` (a seat may write `args`) | raw arguments appended to that harness's command line, for anything without a name, such as `--mcp-config path` or `-c mcp_servers.x.command=...` under `context = "full"` |
 | plan, seat, config file | `env = ["NAME", ...]` | operator environment variables passed through by name, on every tier |
 | plan, seat, config file, `prepare --tools` | `tools = "write"` | a wider tool set |
 
-| Grant | Claude seat | Codex seat |
-|---|---|---|
-| `mcp` | drops the empty strict MCP config, so the account's servers and any `--mcp-config` in `args` load | keeps the account's connected apps and plugins (drops `features.apps=false` and the plugin switches) and loads `config.toml` (MCP servers live there), as `settings` does |
-| `settings` | drops `--setting-sources ""`, so the operator's settings and global `CLAUDE.md` load | drops `--ignore-user-config` |
-| `instructions` | `--setting-sources project` | keeps `AGENTS.md` and execpolicy rules (drops `project_doc_max_bytes=0`, `--ignore-rules`) |
-| `hooks` | drops `disableAllHooks` | no hooks exist |
-
-A seat that uses something it was not given (an MCP call without `mcp`,
-a web fetch after `web = false`) keeps its answer, and the receipt warns
-about it. What the plan opened or closed (grants, `web = false`,
-`images`, extra arguments, passed-through variables) is recorded in the
-receipt's `access` and printed on its `gave:` line, so it is never
-invisible in the synthesis.
+A seat that uses something it was not given (an MCP call below `full`, a
+web fetch after `web = false`) keeps its answer, and the receipt warns
+about it. The seat's context is a receipt fact on its `---` line. What the
+plan opened or closed beyond it (`web = false`, `images`, extra arguments,
+passed-through variables) is recorded in the receipt's `access` and
+printed on its `gave:` line, so it is never invisible in the synthesis.
 
 Defaults that should apply to every plan go in a config file:
 `$XDG_CONFIG_HOME/agent-toolbox/convene.toml` for the user (default
 `~/.config`), `<project>/.convene/config.toml` for a project. Both accept the
 seat-default keys (`harness`, `model`, `effort`, `tools`, `isolation`,
 `visibility`, `workspace`, `compaction`, `web`, `images`, `persona`,
-`grants`, `claude_args`,
-`codex_args`, `agy_args`, `env`, `jobs`) and nothing else; the project file wins over
+`claude_args`, `codex_args`, `agy_args`, `env`, `jobs`) and nothing else.
+`context` is refused there, because it is the caller's choice for each
+run. The project file wins over
 the user file, the plan over both, a seat over the plan, and `prepare`'s
 flags over the seat defaults. `prepare` prints which files it read.
 
@@ -380,7 +434,7 @@ markers, the isolation attestation, whether the materials were intact after
 the turn, the quota classification when a provider limit stopped the turn,
 for Codex the MCP servers the seat held by its app server's count
 (`mcp_servers`), what the seat was given beyond the defaults (`access`:
-grants, extra arguments, passed environment, a proxied session bus, a
+a closed web, images, extra arguments, passed environment, a proxied session bus, a
 widened tool set, MCP servers held), and a list of warnings. A warning is
 reserved for what changes how the answer is read: compaction, an advisory
 tier, a seat that used a tool it was not given or reached past its scope,

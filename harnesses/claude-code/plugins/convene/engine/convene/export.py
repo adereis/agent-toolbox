@@ -64,7 +64,8 @@ def export(root, directory):
     summary = {"run": str(root), "title": plan["title"], "kind": plan["kind"],
                "seats": {s["id"]: {"label": board.label(s), "harness": s["harness"],
                                    "model": s["model"], "effort": s["effort"],
-                                   "tools": s["tools"], "isolation": s["isolation"]}
+                                   "tools": s["tools"], "isolation": s["isolation"],
+                                   "context": s["context"]}
                          for s in plan["seats"]},
                "receipts": {seat: {r: {k: v for k, v in got.items()
                                        if k in ("status", "model", "requested_model", "effort",

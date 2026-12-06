@@ -13,7 +13,7 @@ from pathlib import Path
 
 from convene import quota
 from convene.harnesses import (NETWORK_COMMAND, Capabilities, Harness, closed_tools_used,
-                               families, granted, guard_text, is_family, may_search, opened,
+                               families, guard_text, is_family, may_search, opened,
                                newest_in_family)
 from convene.storage import read, rows
 
@@ -22,7 +22,7 @@ FALLBACK = "Falling back from WebSockets to HTTPS transport."
 # tools that send, delete, commit and merge) reach a seat as the built-in
 # `codex_apps` MCP server. They come with the login, not from a file, so
 # neither a private home nor --ignore-user-config removes them; only this
-# switch does. The `mcp` grant keeps them, as it keeps Claude's.
+# switch does. A seat with context = "full" keeps them, as it keeps Claude's.
 NO_APPS = ["-c", "features.apps=false"]
 # The account's plugins arrive the same way: with the login on, Codex
 # installs every remote plugin the account enables (mail, calendar, drive,
@@ -177,16 +177,16 @@ class Codex(Harness):
                                 system_prompt=True, window_pinned=True,
                                 image_generation=True)
     reserved = {
-        "mcp_servers.": ("mcp", "grant mcp on the seat, then declare the server in config.toml "
-                                "or here"),
+        "mcp_servers.": ("mcp", "set context = \"full\" on the seat, then declare the server "
+                                "in config.toml or here"),
         "web_search": (None, "set web on the seat instead (it is on by default)"),
         "model_reasoning_effort": (None, "set effort on the seat"),
         "sandbox_mode": (None, "set tools on the seat"),
-        "project_doc_max_bytes": (None, "grant instructions"),
+        "project_doc_max_bytes": (None, "set context = \"project\" or \"full\" on the seat"),
         "model_context_window": (None, "set compaction on the seat"),
         "model_auto_compact_token_limit": (None, "set compaction on the seat"),
-        "--ignore-user-config": (None, "grant settings"),
-        "--ignore-rules": (None, "grant instructions"),
+        "--ignore-user-config": (None, "set context = \"full\" on the seat"),
+        "--ignore-rules": (None, "set context = \"project\" or \"full\" on the seat"),
         "-m": (None, "set model on the seat"), "--model": (None, "set model on the seat"),
         "-s": (None, "set tools on the seat"), "--sandbox": (None, "set tools on the seat"),
         "--json": (None, "the engine owns the stream"),
@@ -194,9 +194,10 @@ class Codex(Harness):
         # A seat's args come after the engine's flags and the last value of a
         # key wins, so every switch the engine closes is reserved here too.
         "features": (None, "name one feature, `features.NAME=...`"),
-        "features.apps": ("mcp", "grant mcp on the seat; it keeps the account's apps"),
-        "features.plugins": ("mcp", "grant mcp on the seat; it keeps the account's plugins"),
-        "features.remote_plugin": ("mcp", "grant mcp on the seat; it keeps the account's plugins"),
+        "features.apps": ("mcp", "set context = \"full\"; it keeps the account's apps"),
+        "features.plugins": ("mcp", "set context = \"full\"; it keeps the account's plugins"),
+        "features.remote_plugin": ("mcp", "set context = \"full\"; it keeps the account's "
+                                          "plugins"),
         "features.multi_agent": (None, "every Codex seat is kept to its own thread"),
         "features.multi_agent_v2": (None, "every Codex seat is kept to its own thread"),
         "features.multi_agent_v2.": (None, "every Codex seat is kept to its own thread"),
@@ -289,20 +290,20 @@ class Codex(Harness):
     def sandbox(self, tools):
         return "workspace-write" if tools == "write" else "read-only"
 
-    def command(self, seat, mode, session_id, prompt, cwd):
+    def command(self, seat, mode, session_id, prompt, place):
         prompt = prompt + guard_text(seat)
         args = ["codex", "exec"]
         if mode != "start":
             args += ["resume", session_id]
         # The user config carries MCP servers, so `mcp` opens it as `settings` does.
-        if not (granted(seat, "settings") or granted(seat, "mcp")):
+        if not (opened(seat, "settings") or opened(seat, "mcp")):
             args += ["--ignore-user-config"]
-        if not granted(seat, "instructions"):
+        if not opened(seat, "instructions"):
             args += ["--ignore-rules"]
         args += ["--skip-git-repo-check",
                  "-m", seat["model"], "-c", f'model_reasoning_effort="{seat["effort"]}"',
                  "-c", 'personality="none"', "-c", 'model_verbosity="high"']
-        if not granted(seat, "instructions"):
+        if not opened(seat, "instructions"):
             args += ["-c", "project_doc_max_bytes=0"]
         # multi_agent=false still removes the tools from a model on the first
         # multi-agent version; NO_SUBAGENTS covers the second.
@@ -310,13 +311,18 @@ class Codex(Harness):
                  "-c", 'web_search="live"' if may_search(seat) else 'web_search="disabled"']
         if not opened(seat, "images"):
             args += NO_IMAGES
-        if not granted(seat, "mcp"):
+        if not opened(seat, "mcp"):
             args += NO_APPS + NO_PLUGINS
         # `codex exec resume` refuses -s; the sandbox travels as config there.
         if mode == "start":
             args += ["-s", self.sandbox(seat["tools"])]
         else:
             args += ["-c", f'sandbox_mode="{self.sandbox(seat["tools"])}"']
+        if seat["tools"] == "write" and place.outside():
+            # The seat starts in the repository; its own directory, where
+            # outbox/ is, must stay writable beside it.
+            args += ["-c", "sandbox_workspace_write.writable_roots="
+                     + json.dumps([place.workspace])]
         if seat["tools"] == "none":
             args += NO_TOOLS
         window = seat.get("context_window")
@@ -342,9 +348,9 @@ class Codex(Harness):
         row does, and its session records no inventory. Its app server does.
         Started inside the seat's own wrapper, with the seat's settings and
         home, it lists every server the seat would hold, before any model is
-        called and without the model's word. Without the `mcp` grant, any
+        called and without the model's word. Below context = "full", any
         server refuses the launch, and so does an inventory that cannot be
-        read, because then nothing shows the seat holds none. With the grant
+        read, because then nothing shows the seat holds none. Under "full"
         the inventory is recorded as a fact, and an unreadable one is a warning.
 
         The app server cannot ignore the user config the way the seat does,
@@ -367,7 +373,7 @@ class Codex(Harness):
                                          pass_fds=launched.pass_fds)
         out = {"mcp_servers": servers}
         held = ", ".join(f"{name} ({count} tools)" for name, count in sorted((servers or {}).items()))
-        if granted(seat, "mcp"):
+        if opened(seat, "mcp"):
             out["warnings"] = [f"MCP inventory unread: {why}"] if servers is None else []
             return out
         if servers is None:
@@ -378,11 +384,11 @@ class Codex(Harness):
                 "mcpServerStatus/list, update the reader in convene's harnesses/codex.py")
         if servers:
             raise RuntimeError(
-                f"Codex's app server lists MCP servers this seat would hold without the mcp "
-                f"grant: {held}. It was refused before its turn and no model was called. A "
-                "Codex release may have moved the switch that closes them (features.apps for "
-                "the account's apps); run `convene doctor`, and grant mcp only if the seat "
-                "is meant to hold them")
+                f"Codex's app server lists MCP servers this seat would hold under context = "
+                f"\"{seat.get('context')}\": {held}. It was refused before its turn and no "
+                "model was called. A Codex release may have moved the switch that closes them "
+                "(features.apps for the account's apps); run `convene doctor`, and use "
+                "context = \"full\" only if the seat is meant to hold them")
         return out
 
     def receipt(self, seat, record, home, expected_session=None):

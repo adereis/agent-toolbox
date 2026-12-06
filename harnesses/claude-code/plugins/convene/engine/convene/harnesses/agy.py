@@ -151,7 +151,7 @@ class Antigravity(Harness):
     def unstage_credentials(self, home):
         return None
 
-    def command(self, seat, mode, session_id, prompt, cwd):
+    def command(self, seat, mode, session_id, prompt, place):
         prompt = prompt + guard_text(seat)
         args = ["stdbuf", "-oL", "-eL"] if shutil.which("stdbuf") else []
         args += ["agy", "--print=", "--input-format", "stream-json", "--output-format",
@@ -236,6 +236,14 @@ class Antigravity(Harness):
         # directory: long tool output is spilled to `steps/N/output.txt` and
         # read back, and `generate_image` writes there before the seat
         # copies the image to `outbox/`. That directory is the seat's own.
+        if attestation.get("workspace"):
+            allowed.append(Path(os.path.normpath(attestation["workspace"])))
+        # Under context = "full" the seat reads the operator's home and what
+        # it links to, which is what that context gives it.
+        if seat.get("context") == "full" and attestation.get("harness_home"):
+            allowed.append(Path(os.path.normpath(attestation["harness_home"])))
+            allowed += [Path(t) for t in
+                        (attestation.get("harness_home_overlay") or {}).get("link_targets", [])]
         if attestation.get("harness_home") and session_id:
             allowed.append(Path(os.path.normpath(attestation["harness_home"]))
                            / "antigravity-cli" / "brain" / session_id)

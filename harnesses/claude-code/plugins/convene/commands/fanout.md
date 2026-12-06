@@ -1,6 +1,6 @@
 ---
 description: Fan a brief out to N blind seats that each implement it in their own worktree; read the attempts sealed, judge, then unseal
-argument-hint: "discuss | [seats=N] [seat=harness/model ...] [--persona ID ...] [judge=ID] [synthesizer=ID] [grant=...] brief text"
+argument-hint: "discuss | [seats=N] [seat=harness/model ...] [--persona ID ...] [judge=ID] [synthesizer=ID] [context=blind|project] brief text"
 disable-model-invocation: true
 ---
 
@@ -11,7 +11,7 @@ especially its section on reading a sealed round.
 Do not start a run on your own reading of a partial invocation. Follow the
 operator procedure's step 4: state the plan — range or brief, every seat as
 `harness/model` with its persona, the isolation tier each resolves to, the
-tool set, any grants, the round budget — then ask and wait. Run
+context and tool set, the round budget — then ask and wait. Run
 immediately only when the invocation already names both the work and the
 seats. A bare invocation, or one that opens with `discuss`, is a request to
 design the run together: propose, take corrections, run once accepted.
@@ -31,7 +31,8 @@ Interpret them as:
   plan, so it is blind where you are not. Leave it out to judge yourself;
 - `synthesizer=ID` adds a seat of that id that synthesizes instead of
   you (`[synthesis] by = ID`); leave it out to synthesize yourself;
-- `grant=...` opens doors for every seat (see the skill);
+- `context=...` sets every attempt's context (`prepare --context`; see
+  the skill); without it the template's `blind` stands;
 - everything else is the brief: what to implement and how it will be
   verified.
 

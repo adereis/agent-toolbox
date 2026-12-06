@@ -1,6 +1,6 @@
 ---
 description: Convene a multi-seat review panel over a commit range, on independent native CLI sessions, and synthesize the board
-argument-hint: "discuss | <A..B | HEAD> [seat=harness/model ...] [--persona ID ...] [grant=mcp] [tools=read|write] [no-web] [brief text]"
+argument-hint: "discuss | <A..B | HEAD> [seat=harness/model ...] [--persona ID ...] [context=blind|project|full] [tools=read|write] [no-web] [brief text]"
 disable-model-invocation: true
 ---
 
@@ -10,7 +10,7 @@ Read the operator procedure first: `${CLAUDE_PLUGIN_ROOT}/skills/convene/SKILL.m
 Do not start a run on your own reading of a partial invocation. Follow the
 operator procedure's step 4: state the plan — range or brief, every seat as
 `harness/model` with its persona, the isolation tier each resolves to, the
-tool set, any grants, the round budget — then ask and wait. Run
+context and tool set, the round budget — then ask and wait. Run
 immediately only when the invocation already names both the work and the
 seats. A bare invocation, or one that opens with `discuss`, is a request to
 design the run together: propose, take corrections, run once accepted.
@@ -30,8 +30,9 @@ Interpret them as:
   says which are);
 - `--persona ID` (repeatable) assigns personas to the seats in order;
   `convene personas list` prints the catalog;
-- `grant=mcp,settings,instructions,hooks` opens those doors for every
-  seat (`prepare --grant`); `tools=write` widens the tool set. Web
+- `context=...` sets what every seat knows besides the brief
+  (`prepare --context`); without it the template's `blind` stands, which
+  keeps the review independent. `tools=write` widens the tool set. Web
   search is on unless `no-web` (`prepare --no-web`) closes it, for a
   panel that must judge the change on its own. Say in the report what
   the run opened or closed;

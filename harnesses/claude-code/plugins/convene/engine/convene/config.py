@@ -15,7 +15,7 @@ from pathlib import Path
 from convene.storage import read
 
 KEYS = ("harness", "model", "effort", "tools", "isolation", "visibility", "workspace",
-        "compaction", "web", "images", "persona", "grants", "claude_args", "codex_args", "env", "jobs")
+        "compaction", "web", "images", "persona", "claude_args", "codex_args", "env", "jobs")
 
 
 def user_path(environ=None):
@@ -38,6 +38,13 @@ def load(project_root, environ=None):
         data = read(path)
         if not isinstance(data, dict):
             raise ValueError(f"{path}: expected a table of seat defaults")
+        if "context" in data:
+            raise ValueError(f"{path}: context is chosen for each run, in the plan or with "
+                             "--context, never in a config file: a default would decide for "
+                             "the caller whether a seat's opinion is independent")
+        if "grants" in data:
+            from convene.plan import GRANTS_GONE
+            raise ValueError(f"{path}: {GRANTS_GONE}")
         unknown = sorted(set(data) - set(KEYS))
         if unknown:
             raise ValueError(f"{path}: unknown keys {unknown}; accepted: {', '.join(KEYS)}")

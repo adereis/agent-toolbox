@@ -75,12 +75,12 @@ class RefusalBeforeLaunchTests(unittest.TestCase):
     def test_an_ask_naming_an_unstaged_file_never_starts_a_seat(self):
         with self.assertRaisesRegex(ValueError, r"(?s)brief names host paths.*No model was "
                                     r"called.*review\.diff: this file is outside"):
-            ask.start(f"Review {self.diff}.", "codex", project=self.box.project, name="q1")
+            ask.start(f"Review {self.diff}.", "codex", context="blind", project=self.box.project, name="q1")
         self.assertEqual(self.box.calls("q1", "codex"), [])
 
     def test_a_staged_file_named_by_its_host_path_is_refused_with_its_new_name(self):
         with self.assertRaisesRegex(ValueError, "staged for the seat as materials/review.diff"):
-            ask.start(f"Review {self.diff}.", "codex", project=self.box.project,
+            ask.start(f"Review {self.diff}.", "codex", context="blind", project=self.box.project,
                       files=[str(self.diff)], name="q2")
 
     def test_a_chair_note_is_checked_before_its_round_opens(self):

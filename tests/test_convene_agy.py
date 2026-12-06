@@ -157,7 +157,7 @@ class AntigravityTests(unittest.TestCase):
         harness = harnesses.get("agy")
         record = self.box.root / "audit-record"
         write(record / "launch.json", {"cwd": str(self.box.project)})
-        seat = {"tools": "write", "grants": []}
+        seat = {"tools": "write", "context": "blind"}
         for tool in ("call_mcp_tool", "read_resource"):
             with self.subTest(tool=tool):
                 self.assertEqual(harness._audit(seat, record, [{"name": tool, "parameters": {}}],
@@ -201,7 +201,7 @@ class AntigravityTests(unittest.TestCase):
                           "harness_home": "/home/fictitious/.gemini"},
         })
         brain = "/home/fictitious/.gemini/antigravity-cli/brain"
-        seat = {"tools": "write", "grants": []}
+        seat = {"tools": "write", "context": "blind"}
         for value in (f"{brain}/s1/.system_generated/steps/9/output.txt", f"{brain}/s1/out.png"):
             with self.subTest(value=value):
                 self.assertEqual(harness._audit(seat, record, [
@@ -226,7 +226,7 @@ class AntigravityTests(unittest.TestCase):
         work = self.box.root / "work"
         virtual = Path("/home/fictitious-reviewer/workspace")
         harness = harnesses.get("agy")
-        seat = {"tools": "write", "grants": []}
+        seat = {"tools": "write", "context": "blind"}
         for tier in ("none", "enforced"):
             cwd = virtual if tier == "enforced" else work
             write(record / "launch.json", {

@@ -24,7 +24,15 @@ class AskTests(unittest.TestCase):
         os.environ.pop("XDG_CONFIG_HOME", None)
 
     def cli(self, *args, cwd=None, stdin=None):
+        """Run the CLI; a new ask that names no context gets `blind`.
+
+        `--context` is required, which a test of its own checks; the rest
+        are about other things and would only repeat it.
+        """
         out = io.StringIO()
+        args = list(args)
+        if args[:1] == ["ask"] and "--to" not in args and "--context" not in args:
+            args[1:1] = ["--context", "blind"]
         argv = ["--project", str(cwd or self.box.project), *args]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
                 patch("sys.stdin", io.StringIO(stdin or "")):
@@ -81,6 +89,21 @@ class AskTests(unittest.TestCase):
         code, text = self.cli("ask", "--to", "q2", "--persona", "sec-urity", "Third?")
         self.assertEqual(code, 1)
         self.assertIn("a follow-up keeps it", text)
+        code, text = self.cli("ask", "--to", "q2", "--context", "full", "Third?")
+        self.assertEqual(code, 1)
+        self.assertIn("context, web, images, repository and files are fixed", text)
+
+    def test_a_new_ask_names_its_context_and_the_receipt_shows_it(self):
+        code, text = self.cli("ask", "codex/sol", "--context", "project", "Is add() right?",
+                              "--name", "q-ctx")
+        self.assertEqual(code, 0, text)
+        self.assertIn("context project", text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = main(["--project", str(self.box.project), "ask", "codex/sol",
+                             "Is add() right?"])
+        self.assertEqual(code, 1)
+        self.assertRegex(out.getvalue(), r"--context is required(?s:.*)blind: (?s:.*)full: ")
 
     def test_a_question_on_stdin_and_a_withheld_repository(self):
         code, text = self.cli("ask", "claude/opus", "--no-repo", "-", "--name", "q3",
@@ -95,14 +118,14 @@ class AskTests(unittest.TestCase):
     def test_outside_a_checkout_the_seat_gets_no_repository(self):
         loose = self.box.root / "loose"
         loose.mkdir()
-        root = ask.start("What is this?", "claude", project=loose, name="q4")
+        root = ask.start("What is this?", "claude", context="blind", project=loose, name="q4")
         self.assertEqual(read(root / "plan.json")["seats"][0]["workspace"], "none")
 
     def test_the_home_directory_is_never_bound_read_only(self):
         with self.assertRaisesRegex(ValueError, "holds your home directory"):
-            ask.start("What is here?", "claude", project=self.box.home, workspace="repo-ro")
+            ask.start("What is here?", "claude", context="blind", project=self.box.home, workspace="repo-ro")
         with self.assertRaisesRegex(ValueError, "holds your home directory"):
-            ask.start("What is here?", "claude", project=self.box.root, workspace="repo-ro")
+            ask.start("What is here?", "claude", context="blind", project=self.box.root, workspace="repo-ro")
 
     def test_a_quota_stop_holds_the_turn_and_refuses_a_second_message(self):
         code, text = self.cli("ask", "claude", "[[stub:quota-refused-once]] Why?", "--name", "q5")
@@ -212,7 +235,7 @@ class AskTests(unittest.TestCase):
         self.assertIn("no built-in image generator", text)
         code, text = self.cli("ask", "codex/sol", "--grant", "images", "Draw a box.")
         self.assertEqual(code, 1)
-        self.assertIn("`images = true` (or --images)", text)
+        self.assertIn("--grant is gone", text)
 
     def test_web_is_open_by_default_and_no_web_closes_it(self):
         code, text = self.cli("ask", "codex/sol", "Is add() right?", "--name", "q-web")

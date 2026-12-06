@@ -140,7 +140,11 @@ The jail's invariants, each asserted by the test of the same label in
   `/` is never bound whole and no mount table is read.
 - **J2 home.** `$HOME`, `/tmp` and `/var/tmp` are size-capped tmpfs. The
   private harness home, launcher, credentials and workspace are bound
-  back after them, and the writable workspace is the last bind.
+  back after them, and the writable workspace is the last bind. Under
+  `context = "full"` the private home is the upper layer of an overlay
+  whose lower layer is the operator's harness home, so the operator's
+  home is never written; a rotating credential in it is masked, and
+  each link out of it is bound read-only at its own path.
 - **J3 bus.** `/run/user/<uid>` is never bound from the host. A declared
   bus name arrives only through `xdg-dbus-proxy --filter`, whose socket
   lives exactly as long as the jail through `--sync-fd`.
@@ -168,10 +172,26 @@ stay. A receipt's warnings are reserved for what changes how its answer
 is read; what the caller chose to give the seat is recorded under
 `access` as a fact and printed as a `gave:` line, never as a warning.
 
+How much of the operator's world a seat carries is the caller's choice on
+every run, so `context` (`blind`, `project`, `full`, in `CONTEXTS` and
+`DOORS` in `harnesses/__init__.py`) is required in every plan and on
+every new ask, and a config file that sets it is refused. A default
+would decide for the caller whether an opinion is independent. Each
+context must be real in every harness, not a flag over an empty home:
+`project` and `full` start the seat in the repository so the harness
+finds its instruction files natively (`round.starting_point`), with the
+seat's own directory passed beside it (`Place`, `--add-dir`, a writable
+root for Codex) and named in the prompt; `full` overlays the operator's
+harness home (J2). The private-home tier has no overlay and refuses
+`full`, and a fanout's judge never takes it. Web and images are switches
+beside the context, and `*_args` and `env` stay the escape hatch for
+what has no name. Do not reintroduce grants.
+
 Codex turns tools on by default between releases, and some arrive with the
 account rather than from any file. Every Codex seat, whatever its tool
-set, turns off the account's connected apps and plugins (unless `mcp`
-is granted), image generation, and sub-agents. Multi-agent v2 ignores
+set, turns off the account's connected apps and plugins (unless its
+context is `full`), image generation (unless `images` is on), and
+sub-agents. Multi-agent v2 ignores
 `features.multi_agent=false`, so the seat's session is limited to one
 thread. A switch closed in `harnesses/codex.py` is also reserved there
 against raw args, because a seat's args come last and the last value of a
@@ -181,8 +201,8 @@ a feature's value whether or not the feature exists.
 
 A harness whose stream does not name what it loaded proves it in
 `preflight`, which runs inside the seat's own wrapper before the turn.
-Codex's asks its app server for the seat's MCP inventory. Without `mcp`,
-any server refuses the turn, and so does an inventory that cannot be read.
+Codex's asks its app server for the seat's MCP inventory. Below
+`context = "full"`, any server refuses the turn, and so does an inventory that cannot be read.
 The app-server protocol is experimental. When a release breaks the reader,
 fix the reader; never let the seat run unchecked. The app server cannot
 ignore `config.toml` as the seat does, so an unjailed seat that ignores it

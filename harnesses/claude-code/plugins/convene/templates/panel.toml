@@ -21,6 +21,8 @@ jobs = 1                      # seats in parallel; 1 because seats on one
 harness = "claude"            # claude | codex | agy
 model = "opus"                # a family resolves to its newest version; a version pins
 effort = "high"
+context = "blind"             # blind | project | full: what a seat knows besides
+                              # the brief. Required; blind keeps a review independent
 tools = "read"                # none | read | write
 web = true                    # web search and fetch; false closes them
 images = false                # image generation (agy, codex)
@@ -29,9 +31,8 @@ workspace = "repo-ro"         # none | repo-ro   (a panel defaults to repo-ro)
 compaction = "forbid"         # forbid pins the whole window; allow lets it compact
 instrument = "review"         # what every seat is asked to produce
 
-# Doors, closed by default. Open them here for every seat, or per seat.
-# grants = ["mcp", "settings", "instructions", "hooks"]
-# claude_args = ["--mcp-config", "/path/to/mcp.json"]
+# Escape hatches for what has no name, recorded in every receipt.
+# claude_args = ["--mcp-config", "/path/to/mcp.json"]   # MCP needs context = "full"
 # codex_args = ["-c", "mcp_servers.docs.command=\"docs-mcp\""]
 # env = ["MY_TOKEN"]          # operator variables passed through by name
 

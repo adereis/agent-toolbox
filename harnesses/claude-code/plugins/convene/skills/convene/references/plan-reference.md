@@ -15,17 +15,17 @@ annotated template is `templates/panel.toml`.
 | `harness` | `claude` | seat default: `claude`, `codex` or `agy` |
 | `model` | the harness's own | seat default; a family (`opus`, `terra`, `neon`) resolves at prepare to the newest version its harness's catalog lists and is frozen there, and a version (`opus-5.5`, `gpt-5.6-terra`, `gemini-4-carbon`) pins; unset means each harness's default family (`opus`, `terra`, `neon`); verified against the served model |
 | `effort` | `high` | seat default; harness-specific values |
+| `context` | required | what the seat knows besides the brief: `blind` (the brief and materials only), `project` (adds the repository's instruction files; needs `workspace = "repo-ro"` or `"worktree"`), `full` (adds the operator's settings, global instructions, memory, skills, MCP servers and hooks; needs the enforced tier, never the judge). Set at the plan's top or per seat, or with `prepare --context`; a config file may not set it |
 | `tools` | `read` | seat default: `none`, `read`, `write` |
 | `web` | `true` | seat default: web search and fetch; `false` closes them (`prepare --no-web`); a seat with `tools = "none"` has none |
-| `images` | `false` | seat default: image generation (agy, codex; Claude has none without `mcp`) (`prepare --images`) |
+| `images` | `false` | seat default: image generation (agy, codex; Claude has none unless an MCP server of the operator's makes images under `context = "full"`) (`prepare --images`) |
 | `isolation` | `strongest` | seat default: `strongest`, `enforced`, `private-home`, `none` |
 | `visibility` | `board` | seat default: `board` or `blind`; matters from round 2 |
 | `workspace` | `none` (`repo-ro` for a panel) | seat default: `none`, `repo-ro`, `worktree`, a private clone of the repository (needs `tools = "write"`) |
 | `compaction` | `forbid` | `forbid` pins the whole context window; `allow` lets the harness compact |
 | `persona` | none | seat default persona id |
-| `grants` | `[]` | doors opened for every seat: `mcp`, `settings`, `instructions`, `hooks` |
 | `per_harness` | 2 | seats of one harness running at once; the cap that protects a shared quota |
-| `claude_args`, `codex_args`, `agy_args` | `[]` | raw arguments appended to that harness's command line |
+| `claude_args`, `codex_args`, `agy_args` | `[]` | raw arguments appended to that harness's command line; one that loads MCP servers needs `context = "full"` |
 | `env` | `[]` | operator environment variable names passed through to seats |
 | `instrument` | `review` for a panel | what every seat is asked to produce |
 | `brief` | required | `{ text = "..." }` or `{ path = "brief.md" }` (relative to the plan) |
@@ -35,7 +35,7 @@ annotated template is `templates/panel.toml`.
 | `seats[].id` | required | an identifier; appears on the board |
 | `seats[].persona` | plan default | persona id, `id@revision`, or `{ inline = {...} }` |
 | `seats[].materials` | `[]` | private materials for this seat |
-| `seats[].grants`, `seats[].args`, `seats[].env` | plan default | this seat's doors; `args` are for its own harness |
+| `seats[].context`, `seats[].args`, `seats[].env` | plan default | this seat's own; `args` are for its own harness |
 | `phases` | one phase | list of `{ name, rounds, seats?, deliverable?, instruction?, length? }`; a `deliverable` is a file, so every seat the phase seats needs `tools = "write"` |
 | `stop_novelty`, `stop_closing` | 55.0, 0.75 | convergence thresholds for an unphased room |
 | `judgment.by` | `operator` | fanout only: `operator`, or a seat id: that seat acts alone in one extra round after the attempts, sees only the lettered attempts (never the key, the board or the repository), and its post is filed as the round's `judgment.md`; it takes `workspace = "none"` (the default) or `"repo-ro"` and may not act in any declared phase |
@@ -43,8 +43,10 @@ annotated template is `templates/panel.toml`.
 
 Defaults for every plan come from `$XDG_CONFIG_HOME/agent-toolbox/convene.toml`
 and `<project>/.convene/config.toml`, which accept the seat-default keys
-above and nothing else. `prepare --grant DOOR` and `--tools SET` override
-the defaults for one run.
+above except `context`, and nothing else. `prepare --context C`,
+`--tools SET`, `--no-web` and `--images` override the defaults for one
+run. A plan, seat or config file naming `grants` is refused with the new
+spelling.
 
 Material paths are relative to the project root unless
 `relative_to = "plan"`. Instruction files (`AGENTS.md`, `CLAUDE.md`,

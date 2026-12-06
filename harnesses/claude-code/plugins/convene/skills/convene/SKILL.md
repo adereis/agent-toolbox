@@ -47,7 +47,7 @@ operator may be any of them.
    run spends real provider quota on several sessions, so the user sees
    the plan before it runs. State the range or brief, every seat as
    `harness/model` with its persona, the isolation tier each will resolve
-   to, the tool set and any grants, the round budget, and how many seats
+   to, each seat's context and tool set, the round budget, and how many seats
    run at once. Then ask, and wait. Anything you chose rather than read from the invocation is a
    proposal, including a default you took from the template.
 
@@ -151,25 +151,42 @@ name it beside the seat's findings when it matters to them.
   workspace and repository. Under the enforced tier the jail hid them.
 - `context drift: …`: the seat loaded settings or servers it was not
   given, so it may carry more than its brief.
-- `MCP inventory unread`: a Codex seat with the `mcp` grant whose
+- `MCP inventory unread`: a Codex seat under `context = "full"` whose
   servers could not be listed.
 - a Codex seat `stopped:` before its turn because Codex's app server listed
   MCP servers, or could not list them: no model was called. Report it as
-  written. Do not grant `mcp` to make the seat run.
+  written. Do not switch the seat to `context = "full"` to make it run.
 - `JOINED LATE in round N`: the seat heard the room before it first
   spoke, so its first post is a reply, not an independent position.
 - a `failed` seat with its error text; a `quota` seat with its scope.
 
-## Opening doors
+## Choosing each seat's context
+
+Every plan names a context, at its top or on each seat, because only the
+caller knows what the run is for. A config file cannot set one.
+
+- `blind` gives a seat the brief, its materials and its workspace and
+  nothing else. Choose it whenever the seat's opinion must not inherit
+  your assumptions: review panels, design discussion, fanout attempts,
+  the judge. It is what the templates write.
+- `project` adds the repository's instruction files (`CLAUDE.md`,
+  `AGENTS.md`, Codex rules). Choose it for a seat that writes code which
+  must follow the repository's conventions, such as a room's drafter. It
+  needs a repository workspace.
+- `full` adds the operator's own harness setup: settings, global
+  instructions, memory, skills, MCP servers and hooks. Choose it to
+  offload work to a helper that should work as your own subagent would,
+  or for a seat that must call one of the operator's MCP servers. It
+  needs the enforced tier, and a judge may never take it.
+
+Say each seat's context in the plan you propose. If the user's request
+implies one (an "unbiased" review, a task "done the way I would"), take
+it; otherwise propose `blind` for opinions and `project` for drafting.
 
 Seats can search and fetch from the web unless `web = false` (or
-`prepare --no-web`) closes it. They hold no MCP servers (for Codex, none of
-the account's connected apps or plugins either), no operator settings, no
-project instruction files and no hooks. When the user asks for one of those,
-or a seat needs it (a seat that must call a project MCP server), open it
-explicitly: `grants` in the plan or seat, `prepare --grant mcp` for one run,
-or the user's config file for every run. Raw harness arguments (`claude_args`, `codex_args`, `agy_args`)
-cover anything without a name. Never open a door silently to make a run
-work; say which one and why in the report.
+`prepare --no-web`) closes it, and `images = true` (or `--images`) opens
+image generation. Raw harness arguments (`claude_args`, `codex_args`,
+`agy_args`) cover anything without a name. Never widen a seat silently to
+make a run work; say what you changed and why in the report.
 
 The plan format is in [plan reference](references/plan-reference.md).

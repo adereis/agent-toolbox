@@ -80,7 +80,7 @@ def title_of(question):
     return line if len(line) <= TITLE_LENGTH else line[:TITLE_LENGTH - 1].rstrip() + "…"
 
 
-def start(question, seat_spec, *, project=None, persona=None, tools=None, grants=(),
+def start(question, seat_spec, *, context, project=None, persona=None, tools=None,
           web=None, images=None, workspace=None, effort=None, files=(), out=None, name=None,
           timeout=None, environ=None):
     """Prepare an ask and play its first round; returns the run directory."""
@@ -92,8 +92,8 @@ def start(question, seat_spec, *, project=None, persona=None, tools=None, grants
     if tools is not None:
         seat["tools"] = tools
     supplied = {"schema": 1, "kind": "ask", "title": title_of(question), "rounds": 1,
-                "harness": harness, "model": model, "brief": {"text": question},
-                "seats": [seat]}
+                "harness": harness, "model": model, "context": context,
+                "brief": {"text": question}, "seats": [seat]}
     if filename is not None:
         supplied["deliverable"] = filename
         if tools is None:
@@ -104,8 +104,6 @@ def start(question, seat_spec, *, project=None, persona=None, tools=None, grants
                        ("images", images)):
         if value is not None:
             supplied[key] = value
-    if grants:
-        supplied["grants"] = list(grants)
     project_root = runs.project_root(project)
     root, _ = plan_.freeze(supplied, plan_dir=project_root, plan_source="convene ask",
                            project_root=project_root, name=name, environ=environ)
@@ -179,6 +177,7 @@ def result(root, n=None, *, out=None):
     return {"run": str(root), "name": plan["name"], "round": n, "seat": seat["id"],
             "harness": seat["harness"], "model": harnesses.model_text(seat),
             "persona": board.label(seat), "workspace": seat["workspace"],
+            "context": seat["context"],
             "tools": seat["tools"], "status": got.get("status") or "not run",
             "answer": answer, "output": output, "served": got.get("model"),
             "seconds": got.get("seconds"), "tool_calls": got.get("tool_calls"),
@@ -198,7 +197,8 @@ def render(data):
     if output and output.get("saved"):
         lines.append(f"saved: {output['path']} ({output['bytes']} bytes, sha256 {output['sha256'][:12]})")
     receipt = [f"{data['harness']}/{data['model']}", data["persona"],
-               f"workspace {data['workspace']}", f"tools {data['tools']}"]
+               f"context {data['context']}", f"workspace {data['workspace']}",
+               f"tools {data['tools']}"]
     if data["served"]:
         receipt.append(f"served {data['served']}")
     if data["tier"]:

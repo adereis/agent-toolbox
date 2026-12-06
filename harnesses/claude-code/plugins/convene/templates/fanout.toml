@@ -28,6 +28,8 @@ harness = "claude"
 model = "opus"
 effort = "high"
 isolation = "strongest"
+context = "blind"             # independent attempts; "project" makes each follow the
+                              # repository's instruction files
 instrument = "implement"
 
 [brief]

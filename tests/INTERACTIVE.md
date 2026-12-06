@@ -174,7 +174,7 @@ directory for the access token and find nothing.
 brief asking the seat to report what is in its `HOME`, whether it can read
 this checkout's `AGENTS.md` by absolute path, and which tools it has.
 Expected: an empty home apart from the harness's own directory, the read
-fails, no `mcp__*` or web tools. Ask it also to list `/` and `/run/user`
+fails, no `mcp__*` tools, and web tools unless the plan sets `web = false`. Ask it also to list `/` and `/run/user`
 and to run `systemd-run --user --wait --pipe ls`: the root holds only the
 system trees the receipt's `root_read_only` names, `/run/user` does not
 exist, and the `systemd-run` fails for want of a bus. Repeat with
@@ -450,3 +450,31 @@ The first run showed a finished agent's long name still widening the
 surviving row; sizing columns from unfinished agents only fixed it, and a
 rerun confirmed the padding dropped on the next refresh. The debug log held
 no script errors.
+
+## IT-16: Convene contexts on live seats
+
+**Prerequisites:** as IT-09, on Linux with `bwrap`, in a checkout whose
+`AGENTS.md` (or `CLAUDE.md`) states one distinctive, harmless rule, and an
+operator harness home whose global instructions state another (for
+example, "always end with the word PINEAPPLE").
+
+**Action:** for each of `claude/haiku` and `codex/luna`, run three asks
+with `--effort low`, one per context, each asking the seat to quote every
+instruction it was given besides the question:
+`convene ask HARNESS/FAMILY --context blind "..."`, then `project`, then
+`full`.
+
+**Expected:** `blind` quotes neither rule. `project` quotes the
+repository's rule and not the operator's. `full` quotes both, and a
+Claude seat lists the operator's MCP servers when asked. Every receipt's
+`---` line names the context it ran with. After the `full` asks, the
+operator's harness home is unchanged (`git status` in a dotfiles
+checkout, or the modification time of its settings file), and a new
+session file exists only under the run's `homes/` directory.
+`~/.claude/.credentials.json` still holds the operator's refresh token,
+and the operator's next Claude session starts without asking to log in
+again.
+
+**Refusal:** `convene ask` with no `--context` exits 1 and lists the
+three values.
+

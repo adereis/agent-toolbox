@@ -17,7 +17,7 @@ HELP = """\
 convene: multi-seat panels over native coding-agent CLIs.
 
   prepare PLAN [--range A..B] [--name NAME]   freeze a plan into a run
-          [--grant DOOR]... [--tools SET]       open doors for every seat
+          [--context C] [--tools SET] [--no-web] seat defaults the plan leaves open
   ask HARNESS[/MODEL] QUESTION                ask one seat, as a subagent: codex/sol, agy
       [--persona ID] [--tools SET] [--no-repo]  prints the answer and its receipt
   ask --to RUN FOLLOW-UP                      the next message, on the same session
@@ -87,7 +87,7 @@ read, never a judgment of what the seat wrote: no isolation, an advisory
 tier, a context compacted mid-turn, a tool the seat was not given, a path
 past its scope, materials changed under the seat. Repeat them verbatim
 when reporting; none of them discards a post. What the plan gave a seat
-beyond the defaults (grants, extra arguments, passed environment, a
+beyond the defaults (a closed web, images, extra arguments, passed environment, a
 proxied session bus) is printed as a `gave:` line, not as a warning.
 
 In a blind run every duration and tool count is withheld until `convene
@@ -147,9 +147,10 @@ def main(argv=None):
     p.add_argument("plan")
     p.add_argument("--range", dest="range_spec", default=None, help="A..B or HEAD, for a panel")
     p.add_argument("--name", default=None, help="run name (default: date-kind-title)")
-    p.add_argument("--grant", action="append", default=[], metavar="DOOR",
-                   help="open a door for every seat: mcp, settings, instructions, hooks "
-                        "(repeatable; a seat's own grants still apply)")
+    p.add_argument("--context", default=None, choices=tuple(harnesses.CONTEXTS),
+                   help="context for every seat that does not name its own: blind, project "
+                        "or full")
+    p.add_argument("--grant", action="append", default=[], help=argparse.SUPPRESS)
     p.add_argument("--tools", default=None, choices=harnesses.TOOL_SETS,
                    help="tool set for every seat that does not name its own")
     p.add_argument("--no-web", action="store_true",
@@ -178,8 +179,10 @@ def main(argv=None):
                    help="stage a file under materials/ for the seat to read (repeatable)")
     p.add_argument("--out", metavar="PATH", default=None,
                    help="ask the seat to write outbox/NAME and copy it to PATH")
-    p.add_argument("--grant", action="append", default=[], metavar="DOOR",
-                   help="open a door: mcp, settings, instructions, hooks (repeatable)")
+    p.add_argument("--context", default=None, choices=tuple(harnesses.CONTEXTS),
+                   help="required for a new ask: what the seat knows besides the question "
+                        "(blind, project, full); see the description above")
+    p.add_argument("--grant", action="append", default=[], help=argparse.SUPPRESS)
     p.add_argument("--effort", default=None, help="the harness's own effort level (default: high)")
     p.add_argument("--name", default=None, help="run name (default: date-ask-question)")
     p.add_argument("--timeout", type=float, default=None, help="seconds for the turn")
@@ -358,8 +361,9 @@ def _ask(args, project):
         for flag in ("persona", "tools", "effort", "name"):
             if getattr(args, flag) is not None:
                 raise ValueError(f"--{flag} is fixed when an ask starts; a follow-up keeps it")
-        if args.no_repo or args.grant or args.file or args.no_web or args.images:
-            raise ValueError("an ask's doors and files are fixed when it starts; a follow-up keeps them")
+        if args.no_repo or args.file or args.no_web or args.images or args.context:
+            raise ValueError("an ask's context, web, images, repository and files are fixed "
+                             "when it starts; a follow-up keeps them")
         message = ask_.read_question(args.words[0], sys.stdin)
         root, n = ask_.follow_up(runs.resolve(args.to, project), message,
                                  out=args.out, timeout=args.timeout)
@@ -367,9 +371,12 @@ def _ask(args, project):
         if len(args.words) != 2:
             raise ValueError("name the seat and the question: convene ask codex/sol \"QUESTION\"")
         seat, question = args.words
-        grants = [g.strip() for item in args.grant for g in item.split(",") if g.strip()]
+        if args.context is None:
+            raise ValueError("--context is required: choose what the seat knows besides the "
+                             "question.\n" + "\n".join(f"  {name}: {text}" for name, text
+                                                        in harnesses.CONTEXTS.items()))
         root = ask_.start(ask_.read_question(question, sys.stdin), seat, project=project,
-                          persona=args.persona, tools=args.tools, grants=grants,
+                          persona=args.persona, tools=args.tools, context=args.context,
                           web=False if args.no_web else None,
                           images=True if args.images else None,
                           workspace="none" if args.no_repo else None, effort=args.effort,
@@ -381,13 +388,16 @@ def _ask(args, project):
 
 
 def dispatch(args):
+    if getattr(args, "grant", None):
+        raise ValueError("--grant " + plan_.GRANTS_GONE.removeprefix("`grants` ")
+                         + "; --context, --no-web and --images are the flags")
     project = runs.project_root(args.project)
     if args.command == "ask":
         return _ask(args, project)
     if args.command == "prepare":
         overrides = {}
-        if args.grant:
-            overrides["grants"] = [g.strip() for item in args.grant for g in item.split(",") if g.strip()]
+        if args.context:
+            overrides["context"] = args.context
         if args.tools:
             overrides["tools"] = args.tools
         if args.no_web:
@@ -402,7 +412,7 @@ def dispatch(args):
         else:
             print(f"prepared {frozen['name']} at {root}")
             for seat in frozen["seats"]:
-                doors = ("" if not seat["grants"] else " grants=" + ",".join(seat["grants"]))
+                doors = f" context={seat['context']}"
                 doors += "" if harnesses.may_search(seat) else " web=off"
                 doors += " images=on" if seat.get("images") else ""
                 print(f"  {seat['id']}: {seat['harness']}/{harnesses.model_text(seat)} "

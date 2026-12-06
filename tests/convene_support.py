@@ -118,7 +118,7 @@ class Sandbox:
                   and fields[k] and isinstance(fields[k][0], dict)}
         base = {"schema": 1, "kind": "panel", "title": "Test panel", "isolation": "private-home",
                 "brief": {"text": "Review this change carefully."}, "harness": "claude",
-                "model": "opus", "effort": "high"}
+                "model": "opus", "effort": "high", "context": "blind"}
         base.update(fields)
         base = {k: v for k, v in base.items() if v is not None}
         lines = []

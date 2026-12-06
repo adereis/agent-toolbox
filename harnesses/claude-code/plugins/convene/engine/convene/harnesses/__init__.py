@@ -23,19 +23,20 @@ TOOL_SETS = ("none", "read", "write")
 ABILITIES = {"web": True, "images": False}
 MODES = ("start", "resume", "fork")
 
-# Doors a seat may open on purpose. Closed by default; each grant is
-# frozen into the plan, applied by the harness, accepted by the receipt
-# checks, and recorded in the receipt's `access` as a fact of the turn.
-GRANTS = {
-    "mcp": "MCP servers (Claude: the account's and any --mcp-config in the seat's args; "
-           "Codex: the account's connected apps and plugins and the user config's "
-           "mcp_servers, which implies `settings`)",
-    "settings": "the operator's own harness settings (Claude: every setting source, so the "
-                "global CLAUDE.md loads; Codex: config.toml)",
-    "instructions": "project instruction files (Claude: project setting sources; Codex: "
-                    "AGENTS.md and execpolicy rules)",
-    "hooks": "lifecycle hooks (Claude only; Codex has none)",
+# How much a seat knows besides its brief, chosen by the caller on every
+# run: an unbiased opinion wants `blind`, offloading a task as one would to
+# one's own subagent wants `full`. There is no default.
+CONTEXTS = {
+    "blind": "the brief and its materials only: an independent opinion, a panel, a fanout",
+    "project": "also the repository's own instruction files (CLAUDE.md, AGENTS.md, rules): "
+               "work that should follow the project's conventions",
+    "full": "also the operator's harness home (settings, global instructions, memory, "
+            "skills, MCP servers, hooks): offloading a task as to one's own subagent",
 }
+# What each context opens, by the names the harness adapters close by
+# default. Each adapter maps a name to its own flags.
+DOORS = {"instructions": ("project", "full"), "settings": ("full",), "mcp": ("full",),
+         "hooks": ("full",)}
 
 # What reaches a seat from the operator's environment, and nothing else.
 # Credentials are added per harness, per tier, never inherited wholesale.
@@ -43,6 +44,21 @@ ENV_ALLOW = ("PATH", "LANG", "LC_ALL", "TERM", "TZ", "HTTPS_PROXY", "HTTP_PROXY"
              "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR")
 
 _SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where a seat starts and where its own directory is, as the seat sees them.
+
+    A seat whose context loads the repository's instructions starts in the
+    repository, so its harness finds them the way it always does; its own
+    directory (materials, outbox, board) is then elsewhere.
+    """
+    cwd: str
+    workspace: str
+
+    def outside(self):
+        return self.cwd != self.workspace
 
 
 @dataclass(frozen=True)
@@ -63,10 +79,6 @@ def base_environment(environ=None, extra=()):
     return env
 
 
-def granted(seat, name):
-    return name in (seat.get("grants") or ())
-
-
 def may_search(seat):
     """Web search and fetch: on by default, closed by `web = false`.
 
@@ -76,12 +88,12 @@ def may_search(seat):
 
 
 def opened(seat, name):
-    """Whether ability or grant ``name`` is open on the seat."""
+    """Whether ability or door ``name`` is open on the seat."""
     if name == "web":
         return may_search(seat)
     if name in ABILITIES:
         return bool(seat.get(name, ABILITIES[name]))
-    return granted(seat, name)
+    return seat.get("context") in DOORS[name]
 
 
 # A shell command that fetches from the network. Mentioning a URL is not
@@ -128,7 +140,7 @@ def guard_text(seat):
     """
     if seat["tools"] == "none":
         return NO_WEB + NO_TOOLS
-    return "" if may_search(seat) or granted(seat, "mcp") else NO_WEB
+    return "" if may_search(seat) or opened(seat, "mcp") else NO_WEB
 
 
 # A plan names a model family (`opus`, `terra`, `neon`) and the engine
@@ -207,11 +219,11 @@ class Harness:
     # catalog that lists it.
     default_model = None
 
-    # Flags the engine owns, or that open a door a grant names. A seat's raw
-    # `args` may not carry them: an engine-owned flag would be passed twice
-    # with the last one winning, and a door flag would open the door without
-    # the grant that makes it visible in the receipt.
-    reserved: dict = {}  # flag -> (grant that unlocks it, or None) and a hint
+    # Flags the engine owns, or that open a door the seat's context keeps
+    # closed. A seat's raw `args` may not carry them: an engine-owned flag
+    # would be passed twice with the last one winning, and a door flag would
+    # open what the context recorded in the receipt says is closed.
+    reserved: dict = {}  # flag -> (door that unlocks it, or None) and a hint
     tool_sets: tuple = TOOL_SETS  # the tool policies this harness can enforce
 
     def check_args(self, seat):
@@ -281,6 +293,21 @@ class Harness:
         environ = os.environ if environ is None else environ
         configured = environ.get(self.home_variable)
         return Path(configured).expanduser() if configured else Path.home() / self.home_name
+
+    def prepare_full_home(self, private, real):
+        """Copy into a `full` seat's private home what its overlay cannot show.
+
+        The overlay shows the operator's harness home; a file the harness
+        reads from outside that home is copied here, into the upper layer.
+        """
+
+    def masked_in_full(self, real):
+        """Files of the operator's home a `full` seat sees replaced, by content.
+
+        A credential that rotates on refresh is masked: a seat refreshing it
+        would revoke the copy the operator's own session holds.
+        """
+        return {}
 
     def private_env(self, home):
         """Environment that points the harness at a private state directory."""

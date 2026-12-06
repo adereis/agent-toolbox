@@ -192,6 +192,32 @@ def run_seat(root, plan, seat, n, *, timeout=None):
                   timeout=timeout)
 
 
+def starting_point(plan, seat, work):
+    """Where a seat whose context loads project instructions starts, or None.
+
+    Claude reads CLAUDE.md from its working directory upward and Codex reads
+    AGENTS.md from the git root down to it, so a seat that should follow the
+    repository's conventions starts in the repository, and its harness finds
+    them the way it always does.
+    """
+    if not harnesses.opened(seat, "instructions"):
+        return None
+    if seat["workspace"] == "repo-ro":
+        return Path(plan["project_root"])
+    if seat["workspace"] == "worktree":
+        return Path(work) / workspace.REPO
+    return None
+
+
+def where_you_are(seat, place):
+    """The paragraph that tells a seat started in the repository where its own files are."""
+    here = ("the repository, read-only" if seat["workspace"] == "repo-ro"
+            else "your own clone of the repository (the repo/ named below)")
+    return (f"You start in {here}, at {place.cwd}, so its instruction files apply. Your own "
+            f"directory is {place.workspace}: every materials/, outbox/ or board/ path below "
+            f"is inside it, as in {place.workspace}/materials/.\n\n")
+
+
 def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     """Run one turn and bank what it produced, however it ended."""
     root, name = Path(root), seat["id"]
@@ -215,12 +241,17 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     work, seat_home = runs.seat_work(root, plan, name), runs.seat_home(root, plan, name)
     record = root / "records" / name / f"r{n:03d}"
     record.mkdir(parents=True, exist_ok=True)
+    start_in = starting_point(plan, seat, work)
+    place = tier.place(work, start_in)
+    if place.outside():
+        prompt = where_you_are(seat, place) + prompt
     write_text(record / "prompt.md", prompt)
     requested = session_id if mode != "start" else str(uuid.uuid4())
-    argv, payload = harness.command(seat, mode, requested, prompt, work)
+    argv, payload = harness.command(seat, mode, requested, prompt, place)
     launched = tier.wrap(argv, harness=harness, seat_home=seat_home, workspace=work,
                          project_root=plan["project_root"],
-                         repo_ro=seat["workspace"] == "repo-ro")
+                         repo_ro=seat["workspace"] == "repo-ro", start_in=start_in,
+                         context=seat["context"])
     # Environment names a plan passes through on purpose, on every tier.
     launched.env.update({k: os.environ[k] for k in seat.get("env") or [] if k in os.environ})
     home = tier.home(harness, seat_home)
@@ -303,7 +334,7 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     access = {key: value for key, value in (
         ("web", "closed" if seat.get("web") is False else None),
         ("images", seat.get("images") or None),
-        ("grants", seat.get("grants")), ("args", seat.get("args")), ("env", seat.get("env")),
+        ("args", seat.get("args")), ("env", seat.get("env")),
         ("session_bus", bus["names"] if bus else None),
         ("mcp_servers", checked.get("mcp_servers")),
         ("tools_widened", seat.get("tools_relaxed"))) if value}
@@ -314,7 +345,8 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         "compaction_observed": bool(compacted), "quota_stop": stop["phase"] if stop else None,
         "quota_scope": stop.get("scope") if stop else None,
         "quota_resets_at": stop.get("resets_at") if stop else None,
-        "inputs_intact": intact, "warnings": warnings, "access": access,
+        "inputs_intact": intact, "context": seat["context"], "warnings": warnings,
+        "access": access,
         **({"model_pinned": pinned} if pinned else {}),
     })
     if compacted:
@@ -647,7 +679,8 @@ def status(root):
             "label": board.label(seat), "harness": seat["harness"], "model": seat["model"],
             "model_requested": seat.get("model_requested"),
             "effort": seat["effort"], "tools": seat["tools"], "isolation": seat["isolation"],
-            "workspace": seat["workspace"], "status": state.get("status"),
+            "workspace": seat["workspace"], "context": seat["context"],
+            "status": state.get("status"),
             "session_id": state.get("session_id"), "receipts": receipts,
             "attempts": state.get("attempts", []), "acting_rounds": acting,
             # A seat whose first answered round is not the first round it was
@@ -793,8 +826,8 @@ def render_status(data):
     for name, seat in data["seats"].items():
         lines.append(_seat_line(name, seat))
         lines.append(f"    {seat['harness']}/{harnesses.model_text(seat)} effort={seat['effort']} "
-                     f"tools={seat['tools']} isolation={seat['isolation']} "
-                     f"workspace={seat['workspace']}")
+                     f"context={seat['context']} tools={seat['tools']} "
+                     f"isolation={seat['isolation']} workspace={seat['workspace']}")
         for n, got in sorted(seat["receipts"].items()):
             lines.append(_turn_line(n, got))
             if got.get("error"):
@@ -814,8 +847,6 @@ def access_text(access):
         parts.append("web closed")
     if access.get("images"):
         parts.append("images")
-    if access.get("grants"):
-        parts.append(", ".join(access["grants"]))
     if access.get("args"):
         parts.append("args " + " ".join(access["args"]))
     if access.get("env"):

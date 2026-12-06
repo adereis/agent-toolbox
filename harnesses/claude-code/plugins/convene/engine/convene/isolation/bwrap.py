@@ -34,7 +34,7 @@ from pathlib import Path
 
 from convene import platform
 from convene import workspace as worktrees
-from convene.harnesses import base_environment
+from convene.harnesses import Place, base_environment
 from convene.isolation import Launch
 
 BWRAP = "bwrap"
@@ -45,6 +45,45 @@ BLANKED = ("$HOME", "/tmp", "/var/tmp")
 # so real output never counts against it.
 TMPFS_BYTES = 2 * 1024 ** 3
 WORKSPACE_NAME = "workspace"
+# Directories of a harness home that hold its own history and caches. The
+# scan for links that point out of the home skips them: they are large, and
+# nothing in them configures the seat.
+HISTORY_DIRS = frozenset({"projects", "file-history", "sessions", "shell-snapshots",
+                          "paste-cache", "downloads", "backups", "cache", "todos", "tmp",
+                          "log", "logs", "packages", "brain", "statsig"})
+
+
+def outward_links(home):
+    """Where the links in a harness home point outside it, resolved.
+
+    An operator's harness home often links its instructions, hooks and
+    skills from a checkout elsewhere (`~/.claude/instructions/x.md ->
+    ~/projects/toolbox/...`). Under `context = "full"` the jail binds each
+    target read-only at its own path, or the seat would load a home whose
+    global instructions silently dangle.
+    """
+    home = Path(home)
+    found = set()
+    for directory, dirs, files in os.walk(home):
+        names = list(files) + [d for d in dirs if os.path.islink(os.path.join(directory, d))]
+        dirs[:] = [d for d in dirs if d not in HISTORY_DIRS
+                   and not os.path.islink(os.path.join(directory, d))]
+        for name in names:
+            path = os.path.join(directory, name)
+            if not os.path.islink(path):
+                continue
+            target = Path(os.path.realpath(path))
+            if home in target.parents or target == home:
+                continue
+            # The runtime directory holds the session bus (J3), and /proc
+            # and /dev are the jail's own.
+            if any(Path(p) == target or Path(p) in target.parents
+                   for p in ("/run", "/proc", "/dev")):
+                continue
+            if target.is_file() or target.is_dir():
+                found.add(target)
+    # A bound directory carries everything under it.
+    return sorted(t for t in found if not any(o in t.parents for o in found))
 # What the engine staged for the seat, bound back read-only over the
 # writable workspace: a seat may not rewrite its brief, its materials, the
 # board it answers, or the letters a judge rules on.
@@ -265,7 +304,19 @@ class Enforced:
     def home(self, harness, seat_home):
         return Path(seat_home) / harness.name
 
-    def wrap(self, argv, *, harness, seat_home, workspace, project_root, repo_ro):
+    def place(self, workspace, start_in=None):
+        """The seat's own directory is `~/workspace` inside the jail; a clone
+        inside it moves with it, and a read-only repository keeps its path."""
+        virtual = Path.home() / WORKSPACE_NAME
+        if start_in is None:
+            return Place(str(virtual), str(virtual))
+        start_in, workspace = Path(start_in), Path(workspace)
+        if workspace in start_in.parents:
+            return Place(str(virtual / start_in.relative_to(workspace)), str(virtual))
+        return Place(str(start_in), str(virtual))
+
+    def wrap(self, argv, *, harness, seat_home, workspace, project_root, repo_ro,
+             start_in=None, context="blind"):
         reason = self.available()
         if reason:
             raise RuntimeError(reason)
@@ -295,8 +346,36 @@ class Enforced:
                 and not visible(project_root, [Path(b) for b in blanked])):
             jail += ["--tmpfs", str(project_root)]
             blanked.append(str(project_root))
-        jail += ["--bind", str(private), str(virtual_harness_home)]
-        read_only = []
+        read_only, overlay = [], None
+        if context == "full":
+            # The operator's harness home, read-only, under the seat's private
+            # one: the seat loads every setting, instruction, memory and skill
+            # the operator's session would, and whatever it writes (sessions,
+            # memory) lands in its own home, never in the operator's.
+            real = harness.real_home()
+            if not real.is_dir():
+                raise RuntimeError(f"context = \"full\" shows the seat the operator's "
+                                   f"{harness.name} home, and {real} does not exist; run "
+                                   f"{harness.name} once, or use context = \"project\"")
+            scratch = Path(seat_home) / ".overlay-work" / harness.name
+            scratch.mkdir(parents=True, exist_ok=True)
+            harness.prepare_full_home(private, real)
+            jail += ["--overlay-src", str(real), "--overlay", str(private), str(scratch),
+                     str(virtual_harness_home)]
+            masks = Path(seat_home) / ".masked" / harness.name
+            for name, content in harness.masked_in_full(real).items():
+                mask = masks / name
+                mask.parent.mkdir(parents=True, exist_ok=True)
+                mask.write_text(content, encoding="utf-8")
+                read_only.append((str(mask), str(virtual_harness_home / name)))
+            links = [t for t in outward_links(real)
+                     if not visible(t, trees) or visible(t, [Path(b) for b in blanked])]
+            read_only += [(str(t), str(t)) for t in links]
+            overlay = {"lower": str(real), "upper": str(private),
+                       "masked": sorted(harness.masked_in_full(real)),
+                       "link_targets": [str(t) for t in links]}
+        else:
+            jail += ["--bind", str(private), str(virtual_harness_home)]
         for path in launcher_paths(Path(launcher)):
             read_only.append((str(path), str(path)))
         real = harness.real_home()
@@ -335,8 +414,8 @@ class Enforced:
             env["XDG_RUNTIME_DIR"] = str(runtime)
             env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime / 'bus'}"
             pass_fds = (bus["fd"],)
-        jail += ["--chdir", str(virtual_workspace), "--setenv", "PWD", str(virtual_workspace),
-                 "--unsetenv", "OLDPWD"]
+        chdir = self.place(workspace, start_in).cwd
+        jail += ["--chdir", chdir, "--setenv", "PWD", chdir, "--unsetenv", "OLDPWD"]
         launch = Launch(jail + list(argv), env, str(workspace), {
             "tier": "enforced", "enforced": True, "backend": "bwrap",
             "backend_version": version(),
@@ -350,7 +429,8 @@ class Enforced:
             "writable": [str(virtual_workspace)], "read_only_in_workspace":
             [str(virtual_workspace / n) for n in staged],
             "harness_home": str(virtual_harness_home), "harness_home_source": str(private),
-            "chdir": str(virtual_workspace),
+            "harness_home_overlay": overlay,
+            "chdir": chdir, "workspace": str(virtual_workspace),
             "repository_read_only": str(project_root) if repo_ro else None,
             "session_bus": None if bus is None else
             {"names": list(harness.bus_names), "proxy": BUS_PROXY, "filtered": True},

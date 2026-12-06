@@ -16,7 +16,7 @@ from pathlib import Path
 from convene import (SCHEMA, config, harnesses, hostpaths, instruments, isolation, personas,
                      runs,
                      staging, workspace)
-from convene.harnesses import GRANTS, TOOL_SETS
+from convene.harnesses import TOOL_SETS
 from convene.presets import panel
 from convene.storage import (digest, event, hashes, identifier, read, safe_name, write,
                              write_text)
@@ -32,19 +32,21 @@ VISIBILITY = ("board", "blind", "sealed")
 WORKSPACES = ("none", "repo-ro", "worktree")
 COMPACTION = ("forbid", "allow")
 SEAT_FIELDS = ("harness", "model", "effort", "tools", "isolation", "visibility", "workspace",
-               "compaction", "web", "images")
-# Grants that became abilities, refused by name with their new spelling.
-RENAMED_GRANTS = {"web": "web is on by default; `web = false` (or --no-web) closes it",
-                  "images": "`images = true` (or --images) opens image generation"}
-# Doors, opened explicitly: named grants, raw harness arguments and
-# environment names passed through. Closed by default at every level.
-ACCESS_FIELDS = ("grants", "claude_args", "codex_args", "agy_args", "env")
+               "compaction", "web", "images", "context")
+# Grants are gone: web and images are switches, and what the others opened
+# comes with the seat's context. A plan still naming one is refused.
+GRANTS_GONE = ("`grants` is gone: set context = \"project\" for the repository's "
+               "instruction files, context = \"full\" for the operator's settings, memory, MCP "
+               "servers and hooks; web is on unless web = false, and images = true opens image "
+               "generation")
+# Raw harness arguments and environment names passed through: the escape
+# hatch for what has no name, recorded in the receipt.
+ACCESS_FIELDS = ("claude_args", "codex_args", "agy_args", "env")
 DEFAULTS = {"harness": "claude", "model": None, "effort": "high", "tools": "read",
             "isolation": "strongest", "visibility": "board", "workspace": "none",
             "compaction": "forbid", "rounds": 1, "jobs": None, "per_harness": 2,
-            "post_length": 400, **harnesses.ABILITIES,
-            "grants": [], "claude_args": [], "codex_args": [], "agy_args": [],
-            "env": []}
+            "post_length": 400, **harnesses.ABILITIES, "context": None,
+            "claude_args": [], "codex_args": [], "agy_args": [], "env": []}
 # What this version of the engine runs. Later phases lift these; until then
 # a plan asking for more is refused by name rather than run partially.
 LATER = "is not supported by this version of convene (a later phase adds it)"
@@ -144,24 +146,15 @@ def _names(value, what):
 
 
 def _access(item, defaults, seat):
-    """Grants, extra arguments and environment names, seat over defaults."""
-    grants = _names(item.get("grants", defaults["grants"]), f"seat {seat['id']!r}: grants")
-    for name in grants:
-        if name in RENAMED_GRANTS:
-            raise ValueError(f"seat {seat['id']!r}: grant {name!r} is no longer a grant: "
-                             + RENAMED_GRANTS[name])
-    unknown = sorted(set(grants) - set(GRANTS))
-    if unknown:
-        raise ValueError(f"seat {seat['id']!r}: unknown grants {unknown}; known: "
-                         + ", ".join(f"{k} ({v})" for k, v in GRANTS.items()))
+    """Extra arguments and environment names, seat over defaults."""
+    if "grants" in item:
+        raise ValueError(f"seat {seat['id']!r}: {GRANTS_GONE}")
     key = f"{seat['harness']}_args"
     args = item.get("args", item.get(key, defaults.get(key, [])))
     if not isinstance(args, list) or any(not isinstance(a, str) for a in args):
         raise ValueError(f"seat {seat['id']!r}: {key} must be a list of strings")
     env = _names(item.get("env", defaults["env"]), f"seat {seat['id']!r}: env")
-    if "grants" in item and "mcp" in grants and seat["harness"] == "codex":
-        pass  # documented: mcp on Codex opens the user config, as settings does
-    return {"grants": grants, "args": list(args), "env": env}
+    return {"args": list(args), "env": env}
 
 
 def _seat(item, defaults, project_root, plan_dir, environ=None):
@@ -187,6 +180,17 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
     for ability in harnesses.ABILITIES:
         if not isinstance(seat[ability], bool):
             raise ValueError(f"seat {seat['id']!r}: {ability} must be true or false")
+    if seat["context"] not in harnesses.CONTEXTS:
+        given = "has none" if seat["context"] is None else f"has {seat['context']!r}"
+        raise ValueError(f"seat {seat['id']!r} {given}; every seat needs a context, set in "
+                         "the plan or on the seat, chosen for this run:\n"
+                         + "\n".join(f"  {name}: {text}"
+                                     for name, text in harnesses.CONTEXTS.items()))
+    if seat["context"] == "project" and seat["workspace"] == "none":
+        raise ValueError(f"seat {seat['id']!r}: context = \"project\" loads the repository's "
+                         "instruction files, and workspace = \"none\" gives the seat no "
+                         "repository; give it workspace = \"repo-ro\" or \"worktree\", or "
+                         "choose context = \"blind\" or \"full\"")
     if seat["tools"] not in harness.tool_sets:
         if "tools" in item:
             # Asked for by name on this seat: refuse rather than quietly give
@@ -211,10 +215,10 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
     if seat["workspace"] == "worktree" and seat["tools"] != "write":
         raise ValueError(f"seat {seat['id']!r}: a worktree seat needs tools = \"write\"")
     if (seat["images"] and not harness.capabilities.image_generation
-            and not harnesses.granted(seat, "mcp")):
+            and not harnesses.opened(seat, "mcp")):
         raise ValueError(f"seat {seat['id']!r}: {seat['harness']} has no built-in image "
-                         "generator; use agy or codex with images = true, or grant mcp as "
-                         "well")
+                         "generator; use agy or codex with images = true, or context = "
+                         "\"full\" for an image server among the operator's MCP servers")
     if seat["compaction"] not in COMPACTION:
         raise ValueError(f"seat {seat['id']!r}: compaction must be one of {', '.join(COMPACTION)}")
     asked = seat["model"]
@@ -238,6 +242,9 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
         seat["isolation"] = isolation.resolve(seat["isolation"], harness)
     except ValueError as exc:
         raise ValueError(f"seat {seat['id']!r}: {exc}") from exc
+    if seat["context"] == "full" and seat["isolation"] == "private-home":
+        from convene.isolation.private_home import FULL_NEEDS_OVERLAY
+        raise ValueError(f"seat {seat['id']!r}: {FULL_NEEDS_OVERLAY}")
     seat["persona"] = personas.resolve(item.get("persona", defaults.get("persona")), project_root) \
         if item.get("persona", defaults.get("persona")) is not None else None
     if seat["persona"] is None:
@@ -334,7 +341,7 @@ def prepare(plan_path, *, project_root=None, name=None, range_spec=None, environ
             overrides=None):
     """Stage one workspace per seat and freeze the plan that governs them.
 
-    ``overrides`` are command-line seat defaults (grants, tools) that win over
+    ``overrides`` are command-line seat defaults (context, tools, web) that win over
     the plan's own; they are recorded in the frozen plan like any default.
     """
     plan_path, supplied = load(plan_path)
@@ -400,8 +407,9 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
                      or k in ("persona", "jobs", "per_harness")})
     defaults.update({k: supplied[k] for k in SEAT_FIELDS + ACCESS_FIELDS if k in supplied})
     defaults["persona"] = supplied.get("persona", defaults.get("persona"))
-    for key in ("grants", "env"):
-        defaults[key] = _names(defaults[key], key)
+    if "grants" in supplied:
+        raise ValueError(GRANTS_GONE)
+    defaults["env"] = _names(defaults["env"], "env")
     if overrides:
         defaults.update(overrides)
     jobs = supplied.get("jobs", defaults.get("jobs"))
@@ -479,6 +487,11 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
                     "tools": item.get("tools", "read")}
             seats.append(_seat(item, {**defaults, "visibility": "sealed", "workspace": "none",
                                       "tools": "read"}, project_root, plan_dir, environ))
+            if seats[-1]["context"] == "full":
+                raise ValueError(f"the judge {judge!r} rules on the attempts blind, and "
+                                 "context = \"full\" would bring the operator's memory of the "
+                                 "run with it; give the judge context = \"blind\" or "
+                                 "\"project\"")
         else:
             if item.get("visibility", defaults["visibility"]) == "sealed":
                 raise ValueError(f"seat {item.get('id')!r}: visibility = \"sealed\" is the "

@@ -304,5 +304,26 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(runs.latest(self.box.project), root)
 
 
+
+class TemplateTests(unittest.TestCase):
+    """Every shipped template prepares as written and names each seat's context."""
+
+    def test_templates_prepare_with_the_context_they_promise(self):
+        box = Sandbox(self)
+        expected = {"panel": {"skeptic": "blind", "maintainer": "blind", "security": "blind"},
+                    "room": {"architect": "blind", "skeptic": "blind", "drafter": "project"},
+                    "fanout": {"one": "blind", "two": "blind", "three": "blind"}}
+        for name, contexts in expected.items():
+            with self.subTest(template=name):
+                # The tier is pinned so the test runs where bwrap is absent.
+                text = (PLUGIN / "templates" / f"{name}.toml").read_text()
+                plan_file = box.root / f"{name}.toml"
+                plan_file.write_text(text.replace('isolation = "strongest"',
+                                                  'isolation = "private-home"'))
+                _, frozen = plan.prepare(plan_file, project_root=box.project, name=f"t-{name}",
+                                         range_spec="HEAD~1..HEAD" if name == "panel" else None)
+                self.assertEqual({s["id"]: s["context"] for s in frozen["seats"]}, contexts)
+
+
 if __name__ == "__main__":
     unittest.main()

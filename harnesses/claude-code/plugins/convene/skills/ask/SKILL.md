@@ -7,9 +7,10 @@ description: "Ask another model's own CLI session a question or generate/inspect
 
 `convene ask` is the subagent call for other harnesses. It starts one
 independent native session (`codex exec`, `claude -p` or `agy`), gives it
-your question, and prints its answer. The seat can search the web, and
-has no MCP servers, no operator settings, no project instruction files,
-and the repository read-only. A receipt says which model
+your question, and prints its answer. You choose how much context it
+carries on every ask, from the question alone to the operator's whole
+setup. The seat can search the web and reads the repository read-only.
+A receipt says which model
 was actually served and how the seat was isolated. Follow-ups resume the
 same session, so the seat remembers the conversation.
 
@@ -41,6 +42,24 @@ rather than guessing another. Bare `gemini` is ambiguous in the catalog
 across Neon, Carbon, Argon, Hydrogen and Flash, which is why the table
 maps a bare "ask gemini" to `agy`.
 
+## Choosing the context
+
+`--context` is required on every new ask. It decides what the seat knows
+besides your question, and only you know which answer fits the call.
+
+| `--context` | The seat also loads | Choose it when |
+|---|---|---|
+| `blind` | nothing | you want an opinion that does not inherit your assumptions: a second opinion, a review, a check of your reasoning |
+| `project` | the repository's `CLAUDE.md`, `AGENTS.md` and Codex rules | the seat should follow the project's conventions, without the operator's personal setup |
+| `full` | the operator's settings, global instructions, memory, skills, MCP servers and hooks, plus the project's files | you are offloading a task the way you would to your own subagent, or the seat must call one of the operator's MCP servers |
+
+For example, "ask opus whether this design holds up" is `blind`, and
+"have codex write the tests for this module like I would" is `full`. If
+the user's words do not settle it, choose `blind` for an opinion and
+`project` for work in the repository. `project` needs the repository, so
+it does not combine with `--no-repo`. A follow-up keeps its ask's
+context.
+
 ## Writing the question
 
 The seat sees none of this conversation. Write the question the way you
@@ -66,7 +85,7 @@ for the question is such a file: write it out, pass it with `--file`, and
 say `materials/review.diff`.
 
 ```bash
-convene ask agy --file ~/tmp/review.diff \
+convene ask agy --context blind --file ~/tmp/review.diff \
   "Review materials/review.diff for off-by-one errors in the loop bounds."
 ```
 
@@ -77,7 +96,7 @@ paragraphs in a file and pass `-` to read it from standard input:
 ## Running it
 
 ```bash
-convene ask codex/sol "Is the retry loop in src/net.py bounded on timeout?"
+convene ask codex/sol --context blind "Is the retry loop in src/net.py bounded on timeout?"
 ```
 
 A turn takes minutes. Where your harness can run a command in the
@@ -108,7 +127,7 @@ Options go before or after the seat:
 
 ```bash
 # Generate an image with Antigravity (or codex) and save it to ./diagram.png:
-convene ask agy/neon --no-repo --images --out ./diagram.png \
+convene ask agy/neon --context blind --no-repo --images --out ./diagram.png \
   "Generate a clean minimalist diagram of a bubblewrap sandbox."
 
 # Iterate on the image in the same session:
@@ -116,7 +135,7 @@ convene ask --to NAME --out ./diagram-v2.png \
   "Make the labels larger and use a light background."
 
 # Inspect an image outside the repository:
-convene ask agy/carbon --no-repo --file ~/Downloads/ui.png \
+convene ask agy/carbon --context blind --no-repo --file ~/Downloads/ui.png \
   "Describe the layout defects in this screenshot."
 ```
 
@@ -127,7 +146,7 @@ writing `outbox/<filename>`.
 ## Reading the result
 
 The output is the answer, then one line starting `---` with the run name,
-the served model, the isolation tier and the tool count. A `gave:` line
+the served model, the context, the isolation tier and the tool count. A `gave:` line
 follows when the seat was given more than the defaults. Then come the
 warnings, each a `!` line, then a `next:` line.
 
@@ -144,7 +163,7 @@ The exit status says how the turn ended:
   After that, `convene board NAME --round N` shows the answer.
 - **1, failed or refused.** Report the error as written. A Codex seat
   stopped because its app server listed MCP servers did not call a model.
-  Never pass `--grant mcp` just to make it run.
+  Never switch to `--context full` just to make it run.
 
 ## Following up
 
@@ -154,8 +173,8 @@ convene ask --to NAME "And what happens when the timeout is zero?"
 
 `NAME` is the run name from the `---` line. The seat resumes its own
 session on the same model version, so write the follow-up as the next
-message of a conversation, not as a fresh brief. Persona, tools and doors
-are fixed when the ask starts. Ask again from scratch for a different
+message of a conversation, not as a fresh brief. Persona, tools, context,
+web, images and files are fixed when the ask starts. Ask again from scratch for a different
 seat or a different topic.
 
 ## When to use something else

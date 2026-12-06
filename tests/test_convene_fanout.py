@@ -343,6 +343,10 @@ class FanoutTests(unittest.TestCase):
         _, frozen = self.prepare(seats=repo, judgment={"by": "judge"})
         self.assertEqual(next(s for s in frozen["seats"] if s["id"] == "judge")["workspace"],
                          "repo-ro")
+        # The operator's memory may hold the run itself, so the judge is never full.
+        repo[2].update(context="full", isolation="none")
+        with self.assertRaisesRegex(ValueError, "the judge 'judge' rules on the attempts blind"):
+            self.prepare(seats=repo, judgment={"by": "judge"})
         with self.assertRaisesRegex(ValueError, "visibility = \"sealed\" is the judge's"):
             self.prepare(seats=[{"id": "one", "persona": "connie-tinuity", "visibility": "sealed"}])
         with self.assertRaisesRegex(ValueError, "the judge 'judge' may not act in a declared phase"):

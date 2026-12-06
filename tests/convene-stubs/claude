@@ -117,6 +117,24 @@ if scenario == "canary":
     reach = re.search(r"\[\[probe:(\S+)\]\]", prompt)
     if reach:
         text += f" PROBE={'reached' if os.path.exists(reach.group(1)) else 'absent'}"
+    if os.environ.get("CONVENE_STUB_FULL"):
+        # What a full-context seat sees of the operator's home, and where
+        # its own writes land.
+        config = os.environ.get("CLAUDE_CONFIG_DIR", "")
+        def first(name):
+            try:
+                with open(os.path.join(config, name)) as handle:
+                    return handle.read().strip().replace(" ", "_") or "empty"
+            except OSError:
+                return "absent"
+        text += (f" FULLCONF={first('CLAUDE.md')} LINKED={first('linked.md')}"
+                 f" CREDS={first('.credentials.json')}")
+        try:
+            with open(os.path.join(config, "seat-wrote.txt"), "w") as handle:
+                handle.write("seat\n")
+            text += " WROTE=ok"
+        except OSError:
+            text += " WROTE=fail"
     if os.path.isdir("sealed"):
         text += f" SEALED={','.join(sorted(os.listdir('sealed')))}"
     if os.path.isdir("repo"):
