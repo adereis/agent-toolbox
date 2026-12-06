@@ -54,7 +54,23 @@ because a seat handed your hypothesis tends to confirm it.
 
 The seat runs at the project's git top level and can read the working
 tree, uncommitted changes included. Outside a git checkout it gets no
-files at all. Put a question with quotes, backticks or several
+files at all.
+
+The seat cannot see anything else on this machine: not `~/tmp`, not a
+scratchpad, not another project. Stage every outside file it needs with
+`--file PATH` and refer to it in the question as `materials/NAME`, the
+name the seat sees. A question or follow-up that names a host path the
+seat cannot see is refused before any model is called, with each path
+and its fix listed; correct the question and ask again. A diff you made
+for the question is such a file: write it out, pass it with `--file`, and
+say `materials/review.diff`.
+
+```bash
+convene ask agy --file ~/tmp/review.diff \
+  "Review materials/review.diff for off-by-one errors in the loop bounds."
+```
+
+Put a question with quotes, backticks or several
 paragraphs in a file and pass `-` to read it from standard input:
 `convene ask codex/sol - < question.md`.
 

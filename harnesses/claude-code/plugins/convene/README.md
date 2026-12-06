@@ -61,7 +61,9 @@ which answers plainly and says when it thinks the question is wrong.
 `--persona`, `--tools none|read|write|research`, `--file PATH`, `--out PATH`,
 `--grant web`, `--grant images` and `--effort` set the seat for the
 conversation. `--file` stages input files under `materials/` (so an ask can
-inspect or edit images outside the checkout), and `--out PATH` collects a
+inspect or edit images outside the checkout; the seat sees each as
+`materials/NAME`, and a question naming a host path the jailed seat
+cannot see is refused before any model is called), and `--out PATH` collects a
 file written to `outbox/<name>` and copies it to `PATH`, including binary
 images (exiting 1 if the seat answered without writing it). A long question
 can come from standard input: `convene ask codex/sol - < question.md`. The

@@ -15,7 +15,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from convene import board, harnesses, plan as plan_, round as round_, runs
+from convene import board, harnesses, hostpaths, plan as plan_, round as round_, runs
 from convene.storage import digest, lock, read, safe_name
 
 TITLE_LENGTH = 60
@@ -127,6 +127,8 @@ def follow_up(root, message, *, out=None, timeout=None):
         raise ValueError(f"{plan['name']} was prepared with tools = \"{seat['tools']}\", "
                          "which cannot write files; start a new ask with --out or --tools write")
     runs.require_environment(root, plan)
+    hostpaths.refuse(message, plan["seats"], plan["project_root"],
+                     lambda s: plan["materials"] + s["materials"], "follow-up")
     with lock(root / "run.lock"):
         published = board.published_rounds(root)
         allowed = board.budget(root, plan)

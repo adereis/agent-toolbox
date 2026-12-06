@@ -111,7 +111,9 @@ The seat is HARNESS or HARNESS/MODEL; a model is named by its family
 (sol, terra, opus, neon, carbon) and resolves to the newest version that
 harness lists, frozen for every later turn. QUESTION `-` reads standard
 input. --file stages input files under materials/ (for images or notes
-outside the repository); --out asks the seat to write a file to outbox/
+outside the repository); name each as materials/NAME, because a question
+or follow-up naming a host path the jailed seat cannot see is refused
+before any model is called; --out asks the seat to write a file to outbox/
 and copies it to PATH once promoted.
 
 The seat is closed as every convene seat is: no web, no MCP servers, no

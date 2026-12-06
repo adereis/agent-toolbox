@@ -20,7 +20,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from convene import (board, harnesses, isolation, observe, platform, quota, runs, seal,
+from convene import (board, harnesses, hostpaths, isolation, observe, platform, quota, runs, seal,
                      sessions, workspace)
 from convene.storage import digest, event, hashes, lock, read, trail, write, write_text
 
@@ -409,6 +409,13 @@ def run_round(root, n, *, jobs=None, timeout=None):
         # Before open_round, which would recreate the board folders of a
         # workspace that is gone and leave it looking present.
         runs.require_environment(root, plan)
+        # A note written by hand into chair/ reaches every seat acting this
+        # round; one naming a host file the jail hides costs every turn.
+        note = board.chair_note(root, n)
+        if note:
+            hostpaths.refuse(note, [s for s in plan["seats"] if s["id"] in board.acting(plan, n)],
+                             plan["project_root"], lambda s: plan["materials"] + s["materials"],
+                             f"chair note for round {n} (chair/r{n:03d}.md)")
         jobs = jobs or plan.get("jobs") or 1
         # Concurrency is capped per harness, not only overall: seats sharing
         # one account meet the same quota wall together, while seats on

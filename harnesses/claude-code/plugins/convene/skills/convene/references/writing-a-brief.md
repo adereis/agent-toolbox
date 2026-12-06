@@ -33,5 +33,14 @@ bytecode, and the judge marks it down for that. Seats are told to delete
 what they do not mean to submit, and the cheaper ones do not always
 listen; fix the ignore rules in the project instead.
 
+**Name only what the seat can see.** A seat sees the repository (when
+its workspace is `repo-ro`), its own clone (`worktree`) and its
+`materials/`. A file elsewhere on this machine, such as a diff in
+`~/tmp` or a render in a scratchpad, goes in the plan's `materials` and
+is named in the brief as `materials/NAME`. `prepare` refuses a brief
+naming a host path a jailed seat cannot see, and `run` refuses such a
+chair note, before any model is called. In a clone, name repository
+files by their path relative to the repository root.
+
 **Keep it short.** Everything the seat needs is in the materials. A
 brief longer than a screen is usually a review in disguise.

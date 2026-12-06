@@ -231,6 +231,14 @@ path resolution. Antigravity seats are audited, not
 confined: the adapter rejects tool sets it cannot enforce and checks the
 transcript instead, and it has no private-home tier.
 
+A brief, a follow-up or a chair note that names a host path a jailed
+seat cannot see is refused before the turn (`hostpaths.py`), naming
+each path and its fix (`--file`, the `materials/` name of a staged file,
+a repository-relative path in a clone). The seat would otherwise spend
+its turn looking for a file the jail hides; the mistake is the caller's
+and fails loudly. Only paths that exist on the host are checked, and
+only for seats under the enforced tier.
+
 An ask (`convene ask`, `ask.py`) is a run of kind `ask`: one seat, built
 from the command line through `plan.freeze` rather than a plan file, and
 played one round per message. A follow-up is the next round's chair note,

@@ -247,11 +247,15 @@ class RealJailTests(unittest.TestCase):
     def test_project_is_readable_only_when_repo_ro(self):
         for workspace, expect in (("repo-ro", "READ=ok"), ("none", "READ=fail")):
             with self.subTest(workspace=workspace):
+                # The path travels in the environment: a brief naming it
+                # would be refused for the seat that cannot see it.
+                os.environ["CONVENE_STUB_PROBE"] = str(self.box.project)
+                self.addCleanup(os.environ.pop, "CONVENE_STUB_PROBE", None)
                 root, _ = plan.prepare(self.box.plan(seats=[{"id": "s", "persona": "quinn-t-shun",
                                                             "isolation": "enforced",
-                                                            "workspace": workspace}],
-                                                     brief={"text": "[[stub:canary]] Review the repository is at "
-                                                            + str(self.box.project) + ", read-only."}),
+                                                            "workspace": workspace,
+                                                            "env": ["CONVENE_STUB_PROBE"]}],
+                                                     brief={"text": "[[stub:canary]] Review."}),
                                        project_root=self.box.project, range_spec="HEAD~1..HEAD")
                 played, why = round_.run(root)
                 got = read(root / "records/s/r001/receipt.json")

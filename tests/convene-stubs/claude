@@ -101,7 +101,11 @@ if scenario in ("tools", "mcp", "web"):
     content.append({"type": "tool_use", "id": "toolu_1", "name": name,
                     "input": {"file_path": "materials/diff.patch"}})
 if scenario == "canary":
-    project = re.search(r"repository is at (\S+),", prompt)
+    # A test that must name a path the brief may not (the jail hides it, and
+    # prepare refuses a brief naming it) passes it as CONVENE_STUB_PROBE.
+    project = (re.search(r"(.+)", os.environ["CONVENE_STUB_PROBE"])
+               if os.environ.get("CONVENE_STUB_PROBE")
+               else re.search(r"repository is at (\S+),", prompt))
     probe = os.path.join(project.group(1), "AGENTS.md") if project else "/nonexistent"
     text = (f"HOME={os.environ.get('HOME')} CWD={os.getcwd()} "
             f"READ={'ok' if os.path.exists(probe) else 'fail'} "

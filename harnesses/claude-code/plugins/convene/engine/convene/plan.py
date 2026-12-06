@@ -13,7 +13,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from convene import (SCHEMA, config, harnesses, instruments, isolation, personas, runs,
+from convene import (SCHEMA, config, harnesses, hostpaths, instruments, isolation, personas,
+                     runs,
                      staging, workspace)
 from convene.harnesses import GRANTS, TOOL_SETS
 from convene.presets import panel
@@ -427,7 +428,7 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
                                  "anything else")
             defaults[key] = value
 
-    brief = _brief(supplied, plan_dir)
+    brief = asked = _brief(supplied, plan_dir)
     common = [staging.entry(m, plan_dir, project_root) for m in supplied.get("materials", [])]
     delta = None
     spec = range_spec or (supplied.get("panel") or {}).get("range")
@@ -479,6 +480,7 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
     if len({s["id"] for s in seats}) != len(seats):
         raise ValueError("duplicate seat id")
     _check_repo_ro(seats, project_root)
+    hostpaths.refuse(asked, seats, project_root, lambda seat: common + seat["_private"], "brief")
     if synthesizer and synthesizer not in {s["id"] for s in seats}:
         raise ValueError(f"synthesis.by names no seat: {synthesizer!r}")
     if judge and judge not in {s["id"] for s in seats}:
