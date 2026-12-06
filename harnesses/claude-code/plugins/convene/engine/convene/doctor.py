@@ -164,8 +164,11 @@ def live(harness_name, project_root=None, *, timeout=None):
         else:
             name = f"doctor-live-{harness_name}-{label}-{stamp}"
             try:
+                # No tools where the harness can withhold them; agy cannot,
+                # and takes its narrowest set.
+                tools = "none" if "none" in harness.tool_sets else None
                 root = ask.start(LIVE_QUESTION, harness_name, context=context,
-                                 project=project_root, scope="none", tools="none",
+                                 project=project_root, scope="none", tools=tools,
                                  web=False, name=name, timeout=timeout, tier=tier)
                 got = ask.result(root, 1)
                 entry.update(run=got["name"], status=got["status"], served=got["served"],
@@ -200,8 +203,11 @@ def render_live(data):
     if jailed["status"] != "answered" and unjailed["status"] == "answered":
         lines.append("The CLI works on its own and fails in the jail: the error above is the "
                      "jail's. Report it with this output.")
+    elif "refused" in (jailed["status"], unjailed["status"]):
+        lines.append("convene refused a turn before calling the CLI; the error above says why, "
+                     "and it is convene's, not the CLI's.")
     elif jailed["status"] != "answered" and unjailed["status"] != "answered":
-        lines.append("Both failed, so the CLI itself is not working (login, network or "
-                     "quota); run it by hand to see why.")
+        lines.append("Both turns reached the CLI and failed, so the CLI itself is not working "
+                     "(login, network or quota); run it by hand to see why.")
     bad = any(t["status"] != "answered" for t in data["turns"])
     return "\n".join(lines), bad

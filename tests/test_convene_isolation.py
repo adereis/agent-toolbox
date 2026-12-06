@@ -837,6 +837,26 @@ class LiveDoctorTests(unittest.TestCase):
         self.assertTrue(bad)
         self.assertIn("fails in the jail", text)
 
+    def test_a_harness_that_cannot_withhold_tools_still_gets_both_turns(self):
+        box = Sandbox(self)
+        (box.home / ".gemini").mkdir(exist_ok=True)
+        (box.home / ".gemini/oauth_creds.json").write_text("{}")
+        data = doctor.live("agy", box.project)
+        jailed, unjailed = data["turns"]
+        self.assertNotIn("cannot confine", jailed.get("error") or "")
+        self.assertEqual(unjailed["status"], "answered", unjailed.get("error"))
+
+    def test_a_refusal_is_named_as_convenes_not_the_clis(self):
+        data = {"harness": "x", "turns": [
+            {"label": "jailed", "tier": "enforced", "context": "blind", "status": "refused",
+             "error": "e"},
+            {"label": "unjailed", "tier": "none", "context": "full", "status": "refused",
+             "error": "e"}]}
+        text, bad = doctor.render_live(data)
+        self.assertTrue(bad)
+        self.assertIn("it is convene's, not the CLI's", text)
+        self.assertNotIn("CLI itself is not working", text)
+
     def test_the_cli_flag_names_the_harness(self):
         box = Sandbox(self)
         out = io.StringIO()

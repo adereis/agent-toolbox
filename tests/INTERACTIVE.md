@@ -481,3 +481,20 @@ again.
 **Refusal:** `convene ask` with no `--context` exits 1 and lists the
 three values.
 
+Convene's own model lookup at prepare (`agy models`, run on the host as
+the operator would) writes a CLI log under the operator's
+`~/.gemini/antigravity-cli/log/`. That is agy's bookkeeping for the
+lookup, not the seat: each seat's own log is in its private home under
+the run's `homes/`. Compare the seat's files, not the whole directory.
+
+**Observed on Linux, 2026-12-06:** one ask per harness per context
+(`claude/haiku`, `codex/luna`, `agy/hydrogen`), all under the enforced
+tier, all answered. `blind` quoted no instruction file on any harness.
+`project` quoted the scratch repository's rule and none of the
+operator's. `full` quoted both; Claude's included the global baseline
+reached through a link out of `~/.claude`, and Codex's `gave:` line
+listed the account's apps as MCP servers. The operator's Claude refresh
+token, `settings.json` and Codex `config.toml` were unchanged. The first
+`convene doctor --live agy` refused both turns, because it asked agy for
+no tools; after the fix both turns answered.
+
