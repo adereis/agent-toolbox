@@ -162,6 +162,12 @@ The jail's invariants, each asserted by the test of the same label in
 
 quirework's `providers/blind.py` is the same jail. A change to one of
 these invariants belongs in both, even while the code stays duplicated.
+quirework has no `full` context, so J2's overlay clause has no
+counterpart there. It holds its seats to the same trust model as the
+next paragraph sets out: behaviour after a turn is a warning, the
+session bus is a fact of the launch, and the web is closed only where an
+independent opinion needs it, as for its blind readers. A change to that
+model belongs in both as well.
 
 Seats are trusted as much as the operator's own session. Isolation exists
 for two reasons only: to keep an opinion independent of the caller's
