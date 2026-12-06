@@ -1,13 +1,13 @@
 """Worktrees: portable write isolation without a jail.
 
-A `worktree` seat gets a private clone of the operator's repository under
+A `clone` seat gets a private clone of the operator's repository under
 `work/<seat>/repo`, checked out detached at the run's base commit. It can
 edit, build, commit and run anything there without touching the operator's
 checkout. Promotion captures what it changed as `changes.patch` (committed,
 tracked and untracked alike) and `prune` deletes the clone.
 
-A clone rather than a linked `git worktree`, although the plan still calls
-the workspace `worktree`. Linked worktrees share the operator's .git, so
+A clone rather than a linked `git worktree`, which the scope was once named
+after. Linked worktrees share the operator's .git, so
 under the jail its object store had to be bound read-only and no seat could
 commit; anywhere else, `git log --all` in one seat listed every other
 seat's commits, and `git worktree list` named every seat. A clone holds its

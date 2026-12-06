@@ -46,8 +46,8 @@ operator may be any of them.
 4. **Agree the plan, unless the invocation already settled it.** A convene
    run spends real provider quota on several sessions, so the user sees
    the plan before it runs. State the range or brief, every seat as
-   `harness/model` with its persona, the isolation tier each will resolve
-   to, each seat's context and tool set, the round budget, and how many seats
+   `harness/model` with its persona, the isolation tier each will run
+   under, each seat's context and tool set, the round budget, and how many seats
    run at once. Then ask, and wait. Anything you chose rather than read from the invocation is a
    proposal, including a default you took from the template.
 

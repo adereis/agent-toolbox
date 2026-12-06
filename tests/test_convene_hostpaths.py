@@ -21,7 +21,7 @@ class UnseenPathTests(unittest.TestCase):
         (self.box.project / "src/app.py").write_text("x = 1\n")
 
     def seat(self, **fields):
-        return {"id": "s", "isolation": "enforced", "workspace": "none", **fields}
+        return {"id": "s", "isolation": "enforced", "scope": "none", **fields}
 
     def unseen(self, text, materials=(), **fields):
         return hostpaths.unseen(text, self.seat(**fields), self.box.project, list(materials))
@@ -42,7 +42,7 @@ class UnseenPathTests(unittest.TestCase):
     def test_what_the_seat_sees_passes(self):
         text = (f"Read {self.box.project}/src/app.py, /usr/bin/env and /etc/hosts; ignore "
                 "/no/such/path and https://example.com/a/b and src/app.py.")
-        self.assertEqual(self.unseen(text, workspace="repo-ro"), [])
+        self.assertEqual(self.unseen(text, scope="repo"), [])
 
     def test_a_staged_file_is_named_by_its_materials_path(self):
         staged = [{"path": "review.diff", "source": {"kind": "file", "path": str(self.diff)}}]
@@ -51,7 +51,7 @@ class UnseenPathTests(unittest.TestCase):
                                  "write that path instead"])
 
     def test_a_clone_seat_is_told_to_use_the_repository_relative_path(self):
-        lines = self.unseen(f"Fix {self.box.project}/src/app.py.", workspace="worktree")
+        lines = self.unseen(f"Fix {self.box.project}/src/app.py.", scope="clone")
         self.assertEqual(len(lines), 1)
         self.assertIn("relative to the repository root (src/app.py)", lines[0])
 
@@ -64,10 +64,7 @@ class UnseenPathTests(unittest.TestCase):
 class RefusalBeforeLaunchTests(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox(self, fake_bwrap=True)
-        config = self.box.home / ".config/agent-toolbox/convene.toml"
-        config.parent.mkdir(parents=True)
-        config.write_text('isolation = "enforced"\n')
-        os.environ.pop("XDG_CONFIG_HOME", None)
+        self.box.tier("enforced")
         self.diff = self.box.home / "scratch/review.diff"
         self.diff.parent.mkdir()
         self.diff.write_text("fictitious diff\n")
@@ -84,8 +81,7 @@ class RefusalBeforeLaunchTests(unittest.TestCase):
                       files=[str(self.diff)], name="q2")
 
     def test_a_chair_note_is_checked_before_its_round_opens(self):
-        root, _ = plan.prepare(self.box.plan(kind="room", rounds=2, workspace="none",
-                                             isolation="enforced", seats=[
+        root, _ = plan.prepare(self.box.plan(kind="room", rounds=2, scope="none", seats=[
             {"id": "x", "persona": "sec-urity", "harness": "codex", "model": "gpt-5.5",
              "effort": "low"}]), project_root=self.box.project)
         (root / "chair/r001.md").write_text(f"Also read {self.diff}.\n")

@@ -163,7 +163,11 @@ The exit status says how the turn ended:
   After that, `convene board NAME --round N` shows the answer.
 - **1, failed or refused.** Report the error as written. A Codex seat
   stopped because its app server listed MCP servers did not call a model.
-  Never switch to `--context full` just to make it run.
+  Never switch to `--context full` just to make it run. When a seat fails
+  to start but the user says its CLI works by hand, run
+  `convene doctor --live HARNESS` (two short turns of quota; say so
+  first): it plays one turn jailed and one unjailed and shows which
+  fails and why.
 
 ## Following up
 

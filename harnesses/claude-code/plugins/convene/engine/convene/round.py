@@ -202,16 +202,16 @@ def starting_point(plan, seat, work):
     """
     if not harnesses.opened(seat, "instructions"):
         return None
-    if seat["workspace"] == "repo-ro":
+    if seat["scope"] == "repo":
         return Path(plan["project_root"])
-    if seat["workspace"] == "worktree":
+    if seat["scope"] == "clone":
         return Path(work) / workspace.REPO
     return None
 
 
 def where_you_are(seat, place):
     """The paragraph that tells a seat started in the repository where its own files are."""
-    here = ("the repository, read-only" if seat["workspace"] == "repo-ro"
+    here = ("the repository, read-only" if seat["scope"] == "repo"
             else "your own clone of the repository (the repo/ named below)")
     return (f"You start in {here}, at {place.cwd}, so its instruction files apply. Your own "
             f"directory is {place.workspace}: every materials/, outbox/ or board/ path below "
@@ -250,7 +250,7 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     argv, payload = harness.command(seat, mode, requested, prompt, place)
     launched = tier.wrap(argv, harness=harness, seat_home=seat_home, workspace=work,
                          project_root=plan["project_root"],
-                         repo_ro=seat["workspace"] == "repo-ro", start_in=start_in,
+                         repo_ro=seat["scope"] == "repo", start_in=start_in,
                          context=seat["context"])
     # Environment names a plan passes through on purpose, on every tier.
     launched.env.update({k: os.environ[k] for k in seat.get("env") or [] if k in os.environ})
@@ -679,7 +679,7 @@ def status(root):
             "label": board.label(seat), "harness": seat["harness"], "model": seat["model"],
             "model_requested": seat.get("model_requested"),
             "effort": seat["effort"], "tools": seat["tools"], "isolation": seat["isolation"],
-            "workspace": seat["workspace"], "context": seat["context"],
+            "scope": seat["scope"], "context": seat["context"],
             "status": state.get("status"),
             "session_id": state.get("session_id"), "receipts": receipts,
             "attempts": state.get("attempts", []), "acting_rounds": acting,
@@ -827,7 +827,7 @@ def render_status(data):
         lines.append(_seat_line(name, seat))
         lines.append(f"    {seat['harness']}/{harnesses.model_text(seat)} effort={seat['effort']} "
                      f"context={seat['context']} tools={seat['tools']} "
-                     f"isolation={seat['isolation']} workspace={seat['workspace']}")
+                     f"isolation={seat['isolation']} scope={seat['scope']}")
         for n, got in sorted(seat["receipts"].items()):
             lines.append(_turn_line(n, got))
             if got.get("error"):

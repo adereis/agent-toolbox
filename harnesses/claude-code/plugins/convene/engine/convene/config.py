@@ -14,7 +14,7 @@ from pathlib import Path
 
 from convene.storage import read
 
-KEYS = ("harness", "model", "effort", "tools", "isolation", "visibility", "workspace",
+KEYS = ("harness", "model", "effort", "tools", "visibility", "scope",
         "compaction", "web", "images", "persona", "claude_args", "codex_args", "env", "jobs")
 
 
@@ -45,6 +45,10 @@ def load(project_root, environ=None):
         if "grants" in data:
             from convene.plan import GRANTS_GONE
             raise ValueError(f"{path}: {GRANTS_GONE}")
+        from convene.plan import RETIRED
+        for field, why in RETIRED.items():
+            if field in data:
+                raise ValueError(f"{path}: {why}")
         unknown = sorted(set(data) - set(KEYS))
         if unknown:
             raise ValueError(f"{path}: unknown keys {unknown}; accepted: {', '.join(KEYS)}")

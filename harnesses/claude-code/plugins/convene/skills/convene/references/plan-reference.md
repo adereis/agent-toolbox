@@ -7,7 +7,7 @@ annotated template is `templates/panel.toml`.
 | Field | Default | Meaning |
 |---|---|---|
 | `schema` | 1 | plan format version |
-| `kind` | `panel` | `panel`, `room` or `fanout`; a fanout fixes `visibility = "blind"`, `workspace = "worktree"`, `tools = "write"`; when it declares no phases its one attempt phase asks for `report.md` |
+| `kind` | `panel` | `panel`, `room` or `fanout`; a fanout fixes `visibility = "blind"`, `scope = "clone"`, `tools = "write"`; when it declares no phases its one attempt phase asks for `report.md` |
 | `title` | required | shown in status and export |
 | `rounds` | 1 | rounds to play; phases must add up to it |
 | `post_length` | 400 | words per post; a phase may override with `length` |
@@ -15,13 +15,12 @@ annotated template is `templates/panel.toml`.
 | `harness` | `claude` | seat default: `claude`, `codex` or `agy` |
 | `model` | the harness's own | seat default; a family (`opus`, `terra`, `neon`) resolves at prepare to the newest version its harness's catalog lists and is frozen there, and a version (`opus-5.5`, `gpt-5.6-terra`, `gemini-4-carbon`) pins; unset means each harness's default family (`opus`, `terra`, `neon`); verified against the served model |
 | `effort` | `high` | seat default; harness-specific values |
-| `context` | required | what the seat knows besides the brief: `blind` (the brief and materials only), `project` (adds the repository's instruction files; needs `workspace = "repo-ro"` or `"worktree"`), `full` (adds the operator's settings, global instructions, memory, skills, MCP servers and hooks; needs the enforced tier, never the judge). Set at the plan's top or per seat, or with `prepare --context`; a config file may not set it |
+| `context` | required | what the seat knows besides the brief: `blind` (the brief and materials only), `project` (adds the repository's instruction files; needs `scope = "repo"` or `"clone"`), `full` (adds the operator's settings, global instructions, memory, skills, MCP servers and hooks; needs the enforced tier, never the judge). Set at the plan's top or per seat, or with `prepare --context`; a config file may not set it |
 | `tools` | `read` | seat default: `none`, `read`, `write` |
 | `web` | `true` | seat default: web search and fetch; `false` closes them (`prepare --no-web`); a seat with `tools = "none"` has none |
 | `images` | `false` | seat default: image generation (agy, codex; Claude has none unless an MCP server of the operator's makes images under `context = "full"`) (`prepare --images`) |
-| `isolation` | `strongest` | seat default: `strongest`, `enforced`, `private-home`, `none` |
 | `visibility` | `board` | seat default: `board` or `blind`; matters from round 2 |
-| `workspace` | `none` (`repo-ro` for a panel) | seat default: `none`, `repo-ro`, `worktree`, a private clone of the repository (needs `tools = "write"`) |
+| `scope` | `none` (`repo` for a panel, and for an ask in a checkout) | what files the seat sees: `none`, `repo` (the repository read-only), `clone` (a private clone of it; needs `tools = "write"`) |
 | `compaction` | `forbid` | `forbid` pins the whole context window; `allow` lets the harness compact |
 | `persona` | none | seat default persona id |
 | `per_harness` | 2 | seats of one harness running at once; the cap that protects a shared quota |
@@ -38,7 +37,7 @@ annotated template is `templates/panel.toml`.
 | `seats[].context`, `seats[].args`, `seats[].env` | plan default | this seat's own; `args` are for its own harness |
 | `phases` | one phase | list of `{ name, rounds, seats?, deliverable?, instruction?, length? }`; a `deliverable` is a file, so every seat the phase seats needs `tools = "write"` |
 | `stop_novelty`, `stop_closing` | 55.0, 0.75 | convergence thresholds for an unphased room |
-| `judgment.by` | `operator` | fanout only: `operator`, or a seat id: that seat acts alone in one extra round after the attempts, sees only the lettered attempts (never the key, the board or the repository), and its post is filed as the round's `judgment.md`; it takes `workspace = "none"` (the default) or `"repo-ro"` and may not act in any declared phase |
+| `judgment.by` | `operator` | fanout only: `operator`, or a seat id: that seat acts alone in one extra round after the attempts, sees only the lettered attempts (never the key, the board or the repository), and its post is filed as the round's `judgment.md`; it takes `scope = "none"` (the default) or `"repo"` and may not act in any declared phase |
 | `synthesis.by` | `operator` | `operator`, or a seat id: that seat acts alone in one extra final round, sees the board, and its post is the synthesis; it may not act in any declared phase |
 
 Defaults for every plan come from `$XDG_CONFIG_HOME/agent-toolbox/convene.toml`
@@ -46,7 +45,9 @@ and `<project>/.convene/config.toml`, which accept the seat-default keys
 above except `context`, and nothing else. `prepare --context C`,
 `--tools SET`, `--no-web` and `--images` override the defaults for one
 run. A plan, seat or config file naming `grants` is refused with the new
-spelling.
+spelling, and so is one naming `workspace` (now `scope`) or `isolation`
+(no longer a setting: every seat takes the strongest tier the machine
+has).
 
 Material paths are relative to the project root unless
 `relative_to = "plan"`. Instruction files (`AGENTS.md`, `CLAUDE.md`,

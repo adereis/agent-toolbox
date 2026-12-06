@@ -170,16 +170,18 @@ the exact slug for Codex), `isolation.tier` matches what `prepare` printed,
 true. `launch.json` lists environment variable names only; grep the run
 directory for the access token and find nothing.
 
-**Canary (enforced tier):** prepare a plan with `workspace = "none"` and a
+**Canary (enforced tier):** prepare a plan with `scope = "none"` and a
 brief asking the seat to report what is in its `HOME`, whether it can read
 this checkout's `AGENTS.md` by absolute path, and which tools it has.
 Expected: an empty home apart from the harness's own directory, the read
 fails, no `mcp__*` tools, and web tools unless the plan sets `web = false`. Ask it also to list `/` and `/run/user`
 and to run `systemd-run --user --wait --pipe ls`: the root holds only the
 system trees the receipt's `root_read_only` names, `/run/user` does not
-exist, and the `systemd-run` fails for want of a bus. Repeat with
-`isolation = "private-home"`:
-the read succeeds, and the receipt's warnings say `isolation is advisory`.
+exist, and the `systemd-run` fails for want of a bus. On a machine
+without bubblewrap the same plan runs under `private-home`: the read
+succeeds, and the receipt's warnings say `isolation is advisory`.
+`convene doctor --live claude` then shows a jailed and an unjailed turn
+both answering.
 
 **Quota hold:** only when a quota window is genuinely exhausted, run a
 panel and confirm `status` reports the round as HELD with the seat and the
@@ -192,7 +194,7 @@ its build output (see the brief guidance on ignore rules). Two cheap seats
 over three rounds keep the cost to four short exchanges.
 
 **Room:** a plan from `templates/room.toml` with two seats (Claude `haiku`
-as the drafter with `tools = "write"` and `workspace = "worktree"`, a Codex
+as the drafter with `tools = "write"` and `scope = "clone"`, a Codex
 seat named by family, `luna`, as the other) and the template's first three
 phases: `discuss` (both), `draft` (drafter only) and `critique` (the other
 only), on the enforced tier. The draft instruction asks the drafter to
@@ -264,7 +266,8 @@ network, unlike the others, because agy refreshes its token before
 validating flags).
 
 **Panel / ask:** a one-seat panel or `convene ask` with `harness = "agy"`,
-`isolation = "enforced"`. Expected: `prepare` prints the effort variant
+on Linux with bubblewrap and `xdg-dbus-proxy`, so it runs under the
+enforced tier. Expected: `prepare` prints the effort variant
 slug (`gemini-4-hydrogen-low (from hydrogen)`); the receipt's `model`
 equals it, `filesystem` says audited, `tool_calls` counts the transcript's
 tool steps; the native transcript is under the run's `homes/<seat>/agy/`;

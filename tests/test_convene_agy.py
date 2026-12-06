@@ -28,8 +28,10 @@ class AntigravityTests(unittest.TestCase):
     def prepare(self, **fields):
         fields.setdefault("seats", [{"id": "g", "persona": "quinn-t-shun", "harness": "agy",
                                      "model": "gemini-4-hydrogen", "effort": "low",
-                                     "tools": "write", "isolation": "none"}])
-        fields.setdefault("workspace", "none")
+                                     "tools": "write"}])
+        fields.setdefault("scope", "none")
+        # Without the jail agy runs in the operator's own home: full context.
+        fields.setdefault("context", "full")
         root, frozen = plan.prepare(self.box.plan(**fields), project_root=self.box.project,
                                     range_spec="HEAD~1..HEAD")
         return root, frozen
@@ -47,19 +49,17 @@ class AntigravityTests(unittest.TestCase):
                                        ("gemini-4-argon-low", "high", ("gemini-4-argon-low", "low"))):
             with self.subTest(model=said):
                 _, got = self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun", "harness": "agy",
-                                              "model": said, "effort": effort, "tools": "write",
-                                              "isolation": "none"}])
+                                              "model": said, "effort": effort, "tools": "write"}])
                 self.assertEqual((got["seats"][0]["model"], got["seats"][0]["effort"]), expected)
         with self.assertRaisesRegex(ValueError, "does not list 'gemini-9'"):
             self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun", "harness": "agy",
-                                 "model": "gemini-9", "effort": "low", "tools": "write",
-                                 "isolation": "none"}])
+                                 "model": "gemini-9", "effort": "low", "tools": "write"}])
 
     def test_a_family_resolves_to_its_newest_version_at_the_seat_effort(self):
         """The default is `neon`; each Gemini 4 family and `flash` resolve cleanly."""
         def seat(model, effort):
             return [{"id": "g", "persona": "quinn-t-shun", "harness": "agy", "model": model,
-                     "effort": effort, "tools": "write", "isolation": "none"}]
+                     "effort": effort, "tools": "write"}]
         for family, effort, expected in (("neon", "xhigh", "gemini-4-neon-xhigh"),
                                          ("carbon", "medium", "gemini-4-carbon-medium"),
                                          ("hydrogen", "low", "gemini-4-hydrogen-low"),
@@ -70,8 +70,7 @@ class AntigravityTests(unittest.TestCase):
                 self.assertEqual(frozen["seats"][0]["model"], expected)
                 self.assertEqual(frozen["seats"][0]["model_requested"], family)
         root, frozen = self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun",
-                                            "harness": "agy", "tools": "write",
-                                            "isolation": "none"}], model=None)
+                                            "harness": "agy", "tools": "write"}], model=None)
         self.assertEqual(frozen["seats"][0]["model"], "gemini-4-neon-high")
         # Carbon has no xhigh; the refusal names the efforts it has.
         with self.assertRaisesRegex(ValueError, "gemini-4-carbon at efforts high, low, medium, not 'xhigh'"):
@@ -94,8 +93,7 @@ class AntigravityTests(unittest.TestCase):
         # every seat: widened to what agy can enforce, and recorded.
         root, frozen = self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun",
                                             "harness": "agy",
-                                            "model": "gemini-3.8-flash-low", "effort": "low",
-                                            "isolation": "none"}])
+                                            "model": "gemini-3.8-flash-low", "effort": "low"}])
         seat = frozen["seats"][0]
         self.assertEqual(seat["tools"], "write")
         self.assertEqual(seat["tools_relaxed"]["requested"], "read")
@@ -103,12 +101,14 @@ class AntigravityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot confine a seat to tools = \"read\""):
             self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun", "harness": "agy",
                                  "model": "gemini-3.8-flash-low", "effort": "low",
-                                 "tools": "read", "isolation": "none"}])
-        with self.assertRaisesRegex(ValueError, "no private-home tier.*enforced.*none"):
-            self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun", "harness": "agy",
-                                 "model": "gemini-3.8-flash-low", "effort": "low",
-                                 "tools": "write", "isolation": "private-home"}])
+                                 "tools": "read"}])
+        # Unjailed, agy reads the operator's ~/.gemini, so only a full
+        # context describes the seat truthfully; a blind one is refused.
+        with self.assertRaisesRegex(ValueError, r"reads the operator's ~/\.gemini(?s:.*)"
+                                                r"cannot hold on this machine(?s:.*)bubblewrap"):
+            self.prepare(context="blind")
         agy = harnesses.get("agy")
+        self.box.tier("enforced", "private-home", "none")
         with patch.object(bwrap.sys, "platform", "darwin"):
             # The strongest tier for agy off Linux is no tier at all, and the
             # receipt's warning says so.

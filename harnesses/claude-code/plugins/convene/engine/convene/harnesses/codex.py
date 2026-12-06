@@ -115,6 +115,13 @@ def mcp_inventory(argv, *, env, cwd, pass_fds=(), timeout=INVENTORY_SECONDS):
             timer.cancel()
             proc.kill()
             proc.wait()
+            # The server is gone; a flush of unread input into its closed
+            # pipe is the only error closing can raise, and nothing is lost.
+            for stream in (proc.stdin, proc.stdout):
+                try:
+                    stream.close()
+                except BrokenPipeError:
+                    pass
         if why and expired:
             why += f" within {timeout}s"
         if why:

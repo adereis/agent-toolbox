@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
-TIERS = ("enforced", "private-home", "none")
+TIERS = ("enforced", "private-home", "none")  # strongest first
 REQUESTS = ("strongest", *TIERS)
 
 

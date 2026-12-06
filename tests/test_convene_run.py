@@ -296,8 +296,8 @@ class RunTests(unittest.TestCase):
         real = self.box.home / "real-claude"
         os.environ["CLAUDE_CONFIG_DIR"] = str(real)
         self.box.write_claude_credentials()
-        root, _ = self.prepare(seats=[{"id": "skeptic", "persona": "quinn-t-shun",
-                                       "isolation": "none"}],
+        self.box.tier("none")
+        root, _ = self.prepare(seats=[{"id": "skeptic", "persona": "quinn-t-shun"}],
                                brief={"text": "[[stub:canary]] Review."})
         round_.run(root)
         got = self.receipt(root, "skeptic")
@@ -420,7 +420,7 @@ class GrantTests(unittest.TestCase):
     def test_a_tool_free_codex_seat_names_its_tools_off_and_answers(self):
         """Codex ignores `tools.view_image` since 0.156 and says so in an error
         item, which the receipt reads as a failed turn; the viewer stayed on."""
-        root, _ = plan.prepare(self.box.plan(kind="room", workspace="none", seats=[
+        root, _ = plan.prepare(self.box.plan(kind="room", scope="none", seats=[
             {"id": "x", "persona": "sec-urity", "harness": "codex", "model": "gpt-5.5",
              "effort": "low", "tools": "none"}]), project_root=self.box.project)
         round_.run_round(root, 1)
@@ -443,13 +443,14 @@ class GrantTests(unittest.TestCase):
         }
         codex_flags = {"--ignore-user-config", "--ignore-rules", "project_doc_max_bytes=0",
                        "features.apps=false"}
+        self.box.tier("none")
         for context, (sources, strict, hooks_off, present) in expected.items():
             with self.subTest(context=context):
                 root, frozen = self.prepare(
                     [{"id": "c", "persona": "quinn-t-shun"},
                      {"id": "x", "persona": "sec-urity", "harness": "codex",
                       "model": "gpt-5.5", "effort": "low"}],
-                    context=context, isolation="none", workspace="repo-ro")
+                    context=context, scope="repo")
                 round_.run(root)
                 claude, codex = self.launched(root, "c"), self.launched(root, "x")
                 if sources is None:
@@ -468,7 +469,7 @@ class GrantTests(unittest.TestCase):
         root, _ = self.prepare([{"id": "c", "persona": "quinn-t-shun"},
                                 {"id": "x", "persona": "sec-urity", "harness": "codex",
                                  "model": "gpt-5.5", "effort": "low", "tools": "write"}],
-                               context="project", workspace="repo-ro")
+                               context="project", scope="repo")
         round_.run(root)
         work = environment_of(root) / "work"
         for seat in ("c", "x"):
@@ -488,11 +489,12 @@ class GrantTests(unittest.TestCase):
         for fields, message in (
                 ({"context": None}, r"has none; every seat needs a context(?s:.*)blind: "),
                 ({"context": "everything"}, "has 'everything'"),
-                ({"context": "project", "workspace": "none"}, "gives the seat no repository")):
+                ({"context": "project", "scope": "none"}, "gives the seat no repository")):
             with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, message):
                 self.prepare([{"id": "c", "persona": "quinn-t-shun"}], **fields)
-        root, frozen = self.prepare([{"id": "c", "persona": "quinn-t-shun", "context": "full",
-                                      "isolation": "none"}], context=None)
+        self.box.tier("none")
+        root, frozen = self.prepare([{"id": "c", "persona": "quinn-t-shun", "context": "full"}],
+                                    context=None)
         self.assertEqual(frozen["seats"][0]["context"], "full", "a seat may name its own")
 
     def test_full_needs_the_overlay_the_private_home_tier_cannot_mount(self):
@@ -545,21 +547,27 @@ class GrantTests(unittest.TestCase):
                       "effort": "low", "args": args}]
             with self.subTest(args=args), self.assertRaisesRegex(ValueError, "in args: "):
                 self.prepare(seats)
-        seats[0].update(args=["--enable", "apps"], context="full", isolation="none")
+        self.box.tier("none")
+        seats[0].update(args=["--enable", "apps"], context="full")
         self.assertEqual(self.prepare(seats)[1]["seats"][0]["args"], ["--enable", "apps"])
 
     def test_a_retired_spelling_is_refused_with_its_replacement(self):
         for fields, message in (({"grants": ["web"]}, "`grants` is gone(?s:.*)web is on"),
                                 ({"grants": ["mcp"]}, "context = \"full\""),
                                 ({"tools": "research"}, "write tools = \"read\""),
-                                ({"web": "yes"}, "web must be true or false")):
+                                ({"web": "yes"}, "web must be true or false"),
+                                ({"workspace": "repo-ro"}, "`workspace` is now `scope`"),
+                                ({"isolation": "none"}, "not a setting(?s:.*)doctor --live")):
             with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, message):
                 self.prepare([{"id": "c", "persona": "quinn-t-shun", **fields}])
+        for fields in ({"workspace": "none"}, {"isolation": "enforced"}):
+            with self.subTest(plan=fields), self.assertRaisesRegex(ValueError, "now `scope`|not a setting"):
+                self.prepare([{"id": "c", "persona": "quinn-t-shun"}], **fields)
 
     def test_prepare_overrides_win_and_are_recorded(self):
         root, frozen = self.prepare([{"id": "c", "persona": "quinn-t-shun"}],
                                     _overrides={"context": "project", "tools": "write",
-                                                "web": False}, workspace="repo-ro")
+                                                "web": False}, scope="repo")
         self.assertEqual(frozen["seats"][0]["context"], "project")
         self.assertEqual(frozen["seats"][0]["tools"], "write")
         self.assertIs(frozen["seats"][0]["web"], False)
@@ -607,7 +615,7 @@ class CodexInventoryTests(unittest.TestCase):
         self.box = Sandbox(self)
 
     def run_seat(self, **seat):
-        root, _ = plan.prepare(self.box.plan(kind="room", workspace="none", seats=[
+        root, _ = plan.prepare(self.box.plan(kind="room", scope="none", seats=[
             {"id": "x", "persona": "sec-urity", "harness": "codex", "model": "gpt-5.5",
              "effort": "low", **seat}]), project_root=self.box.project)
         return root, round_.run_round(root, 1)
@@ -633,7 +641,8 @@ class CodexInventoryTests(unittest.TestCase):
             self.assertNotIn(flag, asked["argv"], "only settings travel")
 
     def test_a_granted_seat_records_what_it_holds_as_a_fact(self):
-        root, _ = self.run_seat(context="full", isolation="none",
+        self.box.tier("none")
+        root, _ = self.run_seat(context="full",
                                 args=["-c", 'mcp_servers.docs.command="docs"'])
         got = read(root / "records/x/r001/receipt.json")
         self.assertEqual(got["status"], "answered", got.get("error"))
@@ -662,13 +671,14 @@ class CodexInventoryTests(unittest.TestCase):
         """The seat ignores the operator's config.toml; the app server cannot."""
         (self.box.home / ".codex/config.toml").write_text(
             '[mcp_servers.fictional]\ncommand = "true"\n')
-        root, _ = self.run_seat(isolation="none")
+        self.box.tier("none")
+        root, _ = self.run_seat()
         got = read(root / "records/x/r001/receipt.json")
         self.assertEqual(got["status"], "answered", got.get("error"))
         self.assertEqual(got["mcp_servers"], {})
         self.assertTrue((self.box.home / ".codex/config.toml").exists(), "left where it was")
         # Under full context the seat reads that config, so the server is its own.
-        root, _ = self.run_seat(isolation="none", context="full")
+        root, _ = self.run_seat(context="full")
         got = read(root / "records/x/r001/receipt.json")
         self.assertEqual(got["status"], "answered", got.get("error"))
         self.assertEqual(got["mcp_servers"].get("fictional"), 0, got["mcp_servers"])

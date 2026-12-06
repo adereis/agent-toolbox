@@ -1,7 +1,7 @@
 """Refuse a brief that points a jailed seat at host files it cannot see.
 
 A seat under the enforced tier sees the system trees, its own workspace
-and, for `repo-ro`, the repository at its own path. A brief that names
+and, for `scope = "repo"`, the repository at its own path. A brief that names
 `~/tmp/review.diff` or a scratchpad image sends the seat looking for a
 file that does not exist inside the jail: it spends its turn on the
 search and then answers without the material. That is the caller's
@@ -64,7 +64,7 @@ def unseen(text, seat, project_root, materials):
     staged = {os.path.normpath(m["source"]["path"]): m["path"] for m in materials
               if (m.get("source") or {}).get("kind") == "file"}
     visible = [Path(t) for t in VISIBLE_TREES]
-    if seat.get("workspace") == "repo-ro":
+    if seat.get("scope") == "repo":
         visible.append(project)
     lines, seen = [], set()
     for raw, path in _candidates(text):
@@ -74,7 +74,7 @@ def unseen(text, seat, project_root, materials):
         if str(path) in staged:
             lines.append(f"{raw}: staged for the seat as materials/{staged[str(path)]}; "
                          "write that path instead")
-        elif seat.get("workspace") == "worktree" and _inside(path, [project]):
+        elif seat.get("scope") == "clone" and _inside(path, [project]):
             lines.append(f"{raw}: the seat works in its own clone of the repository; write "
                          f"the path relative to the repository root ({path.relative_to(project)})")
         else:

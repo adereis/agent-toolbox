@@ -279,6 +279,10 @@ def main(argv=None):
 
     p = sub.add_parser("doctor", help="check harnesses, credentials, isolation tiers and flags")
     p.add_argument("--no-probes", action="store_true", help="skip the flag-liveness probes")
+    p.add_argument("--live", metavar="HARNESS", choices=tuple(harnesses.registry()),
+                   help="play one tiny turn jailed and one unjailed on HARNESS (claude, "
+                        "codex, agy) and report each: for a seat that fails in convene but "
+                        "works by hand. Spends two short turns of that harness's quota")
 
     # argparse cannot take positionals on both sides of an option, and an
     # ask is written either way round (`ask codex/sol --no-repo "Q"`); its
@@ -379,7 +383,7 @@ def _ask(args, project):
                           persona=args.persona, tools=args.tools, context=args.context,
                           web=False if args.no_web else None,
                           images=True if args.images else None,
-                          workspace="none" if args.no_repo else None, effort=args.effort,
+                          scope="none" if args.no_repo else None, effort=args.effort,
                           files=args.file, out=args.out, name=args.name, timeout=args.timeout)
         n = 1
     data = ask_.result(root, n, out=args.out)
@@ -418,7 +422,7 @@ def dispatch(args):
                 print(f"  {seat['id']}: {seat['harness']}/{harnesses.model_text(seat)} "
                       f"effort={seat['effort']} "
                       f"tools={seat['tools']} isolation={seat['isolation']} "
-                      f"workspace={seat['workspace']}{doors}")
+                      f"scope={seat['scope']}{doors}")
             per = frozen.get("per_harness")
             print(f"  {frozen['jobs']} seat(s) at once, at most {per} per harness")
             delta = frozen.get("delta") or {}
@@ -586,6 +590,14 @@ def dispatch(args):
             profile = snapshot["profile"]
             print(f"{name}@{profile['revision']}  {profile['label']}: {profile['description']}")
         return 0
+    if args.command == "doctor" and args.live:
+        data = doctor_.live(args.live, project)
+        if args.json:
+            print(json.dumps(data, indent=2))
+            return 0
+        text, bad = doctor_.render_live(data)
+        print(text)
+        return 1 if bad else 0
     if args.command == "doctor":
         data = doctor_.report(probes=not args.no_probes, project_root=project)
         if args.json:

@@ -100,7 +100,7 @@ def removable(root, plan):
     found = []
     for seat in plan["seats"]:
         tree = seat_work(root, plan, seat["id"]) / workspace.REPO
-        if seat["workspace"] == "worktree" and tree.exists():
+        if seat["scope"] == "clone" and tree.exists():
             found.append(tree)
         if seat_home(root, plan, seat["id"]).exists():
             found.append(seat_home(root, plan, seat["id"]))

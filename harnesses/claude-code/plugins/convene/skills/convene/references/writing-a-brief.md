@@ -24,7 +24,7 @@ used Codex" or "we think this is fine" weighs the change by its make
 rather than by what it does. Material filenames are shown to seats;
 give a file a `label` when its name carries any of that.
 
-**Check the ignore rules before seats write code.** A worktree seat's
+**Check the ignore rules before seats write code.** A clone seat's
 patch carries every new file git does not ignore, because a seat that
 creates a source file seldom stages it. Build output rides along the same
 way: a fanout over a Python project with no `__pycache__/` in its
@@ -34,7 +34,7 @@ what they do not mean to submit, and the cheaper ones do not always
 listen; fix the ignore rules in the project instead.
 
 **Name only what the seat can see.** A seat sees the repository (when
-its workspace is `repo-ro`), its own clone (`worktree`) and its
+its scope is `repo`), its own clone (`clone`) and its
 `materials/`. A file elsewhere on this machine, such as a diff in
 `~/tmp` or a render in a scratchpad, goes in the plan's `materials` and
 is named in the brief as `materials/NAME`. `prepare` refuses a brief

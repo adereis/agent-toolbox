@@ -29,8 +29,8 @@ class FanoutTests(unittest.TestCase):
     def test_fanout_fixes_blindness_worktrees_and_reports(self):
         root, frozen = self.prepare()
         for seat in frozen["seats"]:
-            self.assertEqual((seat["visibility"], seat["workspace"], seat["tools"]),
-                             ("blind", "worktree", "write"))
+            self.assertEqual((seat["visibility"], seat["scope"], seat["tools"]),
+                             ("blind", "clone", "write"))
             self.assertTrue((environment_of(root) / "work" / seat["id"] / "repo/app.py").exists())
         self.assertEqual(frozen["phases"], [{"name": "attempt", "rounds": 1, "deliverable": "report.md"}])
         self.assertEqual(frozen["instrument"]["profile"]["id"], "implement")
@@ -180,7 +180,7 @@ class FanoutTests(unittest.TestCase):
         self.assertIn("You are synthesizing", frozen["phases"][1]["instruction"])
         self.assertIn("Your post is the synthesis", frozen["phases"][1]["instruction"])
         synth = next(s for s in frozen["seats"] if s["id"] == "synth")
-        self.assertEqual((synth["visibility"], synth["workspace"], synth["tools"]), ("board", "none", "read"))
+        self.assertEqual((synth["visibility"], synth["scope"], synth["tools"]), ("board", "none", "read"))
         # A live synthesizer told it was one of the people on the brief, and
         # handed the attempts' instrument, tried to implement it instead.
         start = (environment_of(root) / "work/synth/START.md").read_text()
@@ -249,7 +249,7 @@ class FanoutTests(unittest.TestCase):
     def test_judge_seat_rules_on_the_letters_alone(self):
         root, frozen = self.judged()
         judge = next(s for s in frozen["seats"] if s["id"] == "judge")
-        self.assertEqual((judge["visibility"], judge["workspace"], judge["tools"]),
+        self.assertEqual((judge["visibility"], judge["scope"], judge["tools"]),
                          ("sealed", "none", "read"))
         self.assertEqual([(p["name"], p.get("seats"), p.get("deliverable")) for p in frozen["phases"]],
                          [("attempt", ["one", "two"], "report.md"), ("judgment", ["judge"], None)])
@@ -334,17 +334,18 @@ class FanoutTests(unittest.TestCase):
             with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, message):
                 self.prepare(seats=[dict(s) for s in self.JUDGED], **fields)
         repo = [dict(s) for s in self.JUDGED]
-        repo[2]["workspace"] = "worktree"
-        with self.assertRaisesRegex(ValueError, "takes workspace = \"none\" or \"repo-ro\""):
+        repo[2]["scope"] = "clone"
+        with self.assertRaisesRegex(ValueError, "takes scope = \"none\" or \"repo\""):
             self.prepare(seats=repo, judgment={"by": "judge"})
         # The repository holds no trace of the attempts' clones, so a judge
         # may read it for context.
-        repo[2]["workspace"] = "repo-ro"
+        repo[2]["scope"] = "repo"
         _, frozen = self.prepare(seats=repo, judgment={"by": "judge"})
-        self.assertEqual(next(s for s in frozen["seats"] if s["id"] == "judge")["workspace"],
-                         "repo-ro")
+        self.assertEqual(next(s for s in frozen["seats"] if s["id"] == "judge")["scope"],
+                         "repo")
         # The operator's memory may hold the run itself, so the judge is never full.
-        repo[2].update(context="full", isolation="none")
+        self.box.tier("none")
+        repo[2].update(context="full")
         with self.assertRaisesRegex(ValueError, "the judge 'judge' rules on the attempts blind"):
             self.prepare(seats=repo, judgment={"by": "judge"})
         with self.assertRaisesRegex(ValueError, "visibility = \"sealed\" is the judge's"):

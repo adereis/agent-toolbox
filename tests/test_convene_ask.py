@@ -16,11 +16,6 @@ from convene.storage import read
 class AskTests(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox(self)
-        # The CLI names no tier, so an ask resolves `strongest`; pin it the
-        # way an operator would, so these tests do not depend on bwrap.
-        config = self.box.home / ".config/agent-toolbox/convene.toml"
-        config.parent.mkdir(parents=True)
-        config.write_text('isolation = "private-home"\n')
         os.environ.pop("XDG_CONFIG_HOME", None)
 
     def cli(self, *args, cwd=None, stdin=None):
@@ -59,7 +54,7 @@ class AskTests(unittest.TestCase):
         self.assertEqual((seat["id"], seat["harness"], seat["model"], seat["model_requested"]),
                          ("codex", "codex", "gpt-5.6-sol", "sol"))
         self.assertEqual(seat["persona"]["profile"]["id"], "consultant")
-        self.assertEqual(seat["workspace"], "repo-ro", "a checkout is shown read-only")
+        self.assertEqual(seat["scope"], "repo", "a checkout is shown read-only")
         first = self.prompt(root, "codex", 1)
         self.assertIn("is asking for your independent answer", first)
         self.assertIn("# Question\n\nIs add() right?", first)
@@ -111,7 +106,7 @@ class AskTests(unittest.TestCase):
         self.assertEqual(code, 0, text)
         root = self.only_run()
         frozen = read(root / "plan.json")
-        self.assertEqual(frozen["seats"][0]["workspace"], "none")
+        self.assertEqual(frozen["seats"][0]["scope"], "none")
         self.assertEqual(frozen["title"], "A long question")
         self.assertNotIn("The repository is at", self.prompt(root, "claude", 1))
 
@@ -119,13 +114,13 @@ class AskTests(unittest.TestCase):
         loose = self.box.root / "loose"
         loose.mkdir()
         root = ask.start("What is this?", "claude", context="blind", project=loose, name="q4")
-        self.assertEqual(read(root / "plan.json")["seats"][0]["workspace"], "none")
+        self.assertEqual(read(root / "plan.json")["seats"][0]["scope"], "none")
 
     def test_the_home_directory_is_never_bound_read_only(self):
         with self.assertRaisesRegex(ValueError, "holds your home directory"):
-            ask.start("What is here?", "claude", context="blind", project=self.box.home, workspace="repo-ro")
+            ask.start("What is here?", "claude", context="blind", project=self.box.home, scope="repo")
         with self.assertRaisesRegex(ValueError, "holds your home directory"):
-            ask.start("What is here?", "claude", context="blind", project=self.box.root, workspace="repo-ro")
+            ask.start("What is here?", "claude", context="blind", project=self.box.root, scope="repo")
 
     def test_a_quota_stop_holds_the_turn_and_refuses_a_second_message(self):
         code, text = self.cli("ask", "claude", "[[stub:quota-refused-once]] Why?", "--name", "q5")
@@ -156,14 +151,14 @@ class AskTests(unittest.TestCase):
         for fields, why in (({"rounds": 2}, "starts with one round"),
                             ({"seats": [{"id": "a", "persona": "consultant"},
                                         {"id": "b", "persona": "consultant"}]}, "exactly one seat"),
-                            ({"workspace": "worktree", "tools": "write"}, "reads the repository at most")):
+                            ({"scope": "clone", "tools": "write"}, "reads the repository at most")):
             with self.subTest(fields=fields):
                 fields = {"kind": "ask", "seats": [{"id": "a", "persona": "consultant"}], **fields}
                 with self.assertRaisesRegex(ValueError, why):
                     plan.prepare(self.box.plan(**fields), project_root=self.box.project)
 
     def test_a_follow_up_to_a_room_is_refused_by_name(self):
-        room = self.box.plan(kind="room", workspace="none",
+        room = self.box.plan(kind="room", scope="none",
                              seats=[{"id": "a", "persona": "archie-tecture"}])
         root, _ = plan.prepare(room, project_root=self.box.project, name="room1")
         round_.run_round(root, 1)
@@ -171,28 +166,32 @@ class AskTests(unittest.TestCase):
             ask.follow_up(root, "Hello?")
 
     def test_an_agy_ask_widens_default_tools_and_refuses_an_explicit_narrow_set(self):
-        (self.box.home / ".config/agent-toolbox/convene.toml").write_text('isolation = "none"\n')
+        # agy has a private home only in the jail, so without one it runs
+        # unjailed, which only a full context describes truthfully.
+        self.box.tier("none")
         (self.box.home / ".gemini").mkdir(exist_ok=True)
         (self.box.home / ".gemini/oauth_creds.json").write_text("{}")
-        code, text = self.cli("ask", "agy/hydrogen", "--effort", "low", "Is add() right?",
+        code, text = self.cli("ask", "agy/hydrogen", "--context", "full", "--effort", "low", "Is add() right?",
                               "--name", "q-agy")
         self.assertEqual(code, 0, text)
         self.assertIn("agy/gemini-4-hydrogen-low (from hydrogen)", text)
         self.assertIn("gave: tools write for read (agy enforces no narrower tool set", text)
-        code, text = self.cli("ask", "agy/hydrogen", "--tools", "none", "Is add() right?",
+        code, text = self.cli("ask", "agy/hydrogen", "--context", "full", "--tools", "none", "Is add() right?",
                               "--name", "q-agy-none")
         self.assertEqual(code, 1)
         self.assertIn("cannot confine a seat to tools = \"none\"", text)
 
     def test_ask_stages_input_files_and_delivers_binary_images_across_rounds(self):
-        (self.box.home / ".config/agent-toolbox/convene.toml").write_text('isolation = "none"\n')
+        # agy has a private home only in the jail, so without one it runs
+        # unjailed, which only a full context describes truthfully.
+        self.box.tier("none")
         (self.box.home / ".gemini").mkdir(exist_ok=True)
         (self.box.home / ".gemini/oauth_creds.json").write_text("{}")
         sample = self.box.root / "input.png"
         sample.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRinput")
         out1 = self.box.root / "out/diagram.png"
         out2 = self.box.root / "out/diagram-v2.png"
-        code, text = self.cli("ask", "agy/hydrogen", "--no-repo", "--images",
+        code, text = self.cli("ask", "agy/hydrogen", "--context", "full", "--no-repo", "--images",
                               "--file", str(sample), "--out", str(out1),
                               "[[stub:image]] Draw a diagram.", "--name", "q-img")
         self.assertEqual(code, 0, text)

@@ -135,7 +135,7 @@ keyring, so the enforced jail runs `xdg-dbus-proxy` (Fedora: `dnf install
 xdg-dbus-proxy`) filtered to `org.freedesktop.secrets` and binds only that
 socket; the receipt flags it, because the secrets service exposes every
 secret the keyring holds. Without the proxy, `enforced` is unavailable for
-`agy` and `strongest` resolves to `none`. The proxy's socket lives in a
+`agy`, which then runs under `none` and only with `context = "full"`. The proxy's socket lives in a
 private directory under `$XDG_RUNTIME_DIR/agent-toolbox/`. A run killed
 outright leaves that directory behind, and the next enforced agy launch
 removes it once its proxy is gone.
@@ -245,7 +245,7 @@ and is never fully blind. A plan may name a judge seat instead
 (`[judgment] by = "ID"`). `run` then seals the attempts itself and plays
 one more round, in which the judge alone reads the letters' own files:
 no key and no board, and the repository only if the plan gives the judge
-`workspace = "repo-ro"`. Its post is filed as `judgment.md`,
+`scope = "repo"`. Its post is filed as `judgment.md`,
 and `unseal` prints who judged. Only the `enforced` tier keeps the run
 directory out of the judge's reach; on any other tier its receipt says
 `judging is advisory`.
@@ -326,13 +326,22 @@ isolation tier hides it from the seat's hands:
 
 | Tier | Platform | What the OS enforces | Attestation |
 |---|---|---|---|
-| `enforced` | Linux with `bwrap` | root is an allow-list of system trees bound read-only (`/usr`, `/etc`, `/opt`, `/var/lib`, `/sys`); home blanked; only the private harness home, the launcher, credentials and the workspace bound back; own pid/ipc/uts namespaces, minimal `/dev`, no `/run/user` and no session bus; repository read-only when `workspace = "repo-ro"` | `enforced: true` |
+| `enforced` | Linux with `bwrap` | root is an allow-list of system trees bound read-only (`/usr`, `/etc`, `/opt`, `/var/lib`, `/sys`); home blanked; only the private harness home, the launcher, credentials and the workspace bound back; own pid/ipc/uts namespaces, minimal `/dev`, no `/run/user` and no session bus; repository read-only when `scope = "repo"` | `enforced: true` |
 | `private-home` | Linux, macOS | private `HOME`, `CLAUDE_CONFIG_DIR`/`CODEX_HOME`, environment allow-list, neutral working directory | `advisory: true`; a tool given an absolute path can open it |
 | `none` | any | nothing; the seat runs in the operator's own harness home | `enforced: false` |
 
-`isolation = "strongest"` resolves at prepare time to the first available
-tier, and the resolved tier is frozen into the plan and stamped on every
-receipt. A run never claims more than it enforced.
+The tier is not a setting. Every seat takes the strongest tier the machine
+offers for its harness, resolved at prepare time, frozen into the plan and
+stamped on every receipt. A run never claims more than it enforced. An agy
+seat that falls back to `none` reads the operator's own `~/.gemini`, so it
+takes only `context = "full"`; a blind or project agy seat there is refused
+with the package to install.
+
+When a seat fails in convene but its CLI works by hand,
+`convene doctor --live HARNESS` plays one tiny turn under the strongest
+tier with `context = "blind"` and one under `none` with `context = "full"`,
+and prints each outcome and error side by side. It spends two short turns
+of that harness's quota, so it runs only when asked.
 
 What the enforced jail does not cut off is the network, which a seat needs
 for its provider: anything listening on this machine, such as a container
@@ -368,7 +377,7 @@ which one the caller wants.
 | `project` | `blind` plus the repository's instruction files (`CLAUDE.md`, `AGENTS.md`, Codex rules), found the way the harness always finds them | work that should follow the repository's conventions without the operator's personal setup |
 | `full` | `project` plus the operator's harness home: settings, global instructions, memory, skills, plugins, MCP servers and hooks | offloading a task to a helper that works as the caller's own session would |
 
-`project` needs a repository workspace (`repo-ro` or `worktree`). Under
+`project` needs a repository (`scope = "repo"` or `"clone"`). Under
 `project` and `full`, a seat starts in the repository (the read-only
 checkout, or its own clone), so its harness discovers the instruction
 files there. Its own directory, holding `materials/`, `outbox/` and
@@ -416,8 +425,8 @@ printed on its `gave:` line, so it is never invisible in the synthesis.
 Defaults that should apply to every plan go in a config file:
 `$XDG_CONFIG_HOME/agent-toolbox/convene.toml` for the user (default
 `~/.config`), `<project>/.convene/config.toml` for a project. Both accept the
-seat-default keys (`harness`, `model`, `effort`, `tools`, `isolation`,
-`visibility`, `workspace`, `compaction`, `web`, `images`, `persona`,
+seat-default keys (`harness`, `model`, `effort`, `tools`,
+`visibility`, `scope`, `compaction`, `web`, `images`, `persona`,
 `claude_args`, `codex_args`, `agy_args`, `env`, `jobs`) and nothing else.
 `context` is refused there, because it is the caller's choice for each
 run. The project file wins over
@@ -466,7 +475,7 @@ the session with a task-free continuation note. The stopped attempt is
 archived beside the new one, so the round reads as two submissions rather
 than one that changed its mind.
 
-## Rounds, phases and worktrees
+## Rounds, phases and clones
 
 From round two a `board` seat finds the previous round's digest under
 `board/round-NNN/digest.md` in its working directory and is told the board
@@ -483,7 +492,7 @@ seat that posts without its file is named at the end of the digest
 (`No draft.md this round from: …`), marked `NOT MADE` on that turn in
 `status`, and counted in the summary `run` prints; while a blind round is
 withheld, status leaves the mark out, since it would name the letter. A
-`worktree` seat (`tools = "write"`) gets a private clone of the repository
+`clone` seat (`tools = "write"`) gets a private clone of the repository
 at `repo/`, checked out detached at the run's base commit, with no remote
 and a generic git identity, so it can commit on any tier. Whatever it
 changes is captured against the base commit as `changes.patch` on every

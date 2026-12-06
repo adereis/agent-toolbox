@@ -24,6 +24,7 @@ from convene.storage import read
 class TierResolutionTests(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox(self, fake_bwrap=True)
+        self.box.tier("enforced", "private-home", "none")
 
     def test_strongest_prefers_enforced_when_bwrap_exists(self):
         with patch.object(bwrap.sys, "platform", "linux"):
@@ -342,6 +343,7 @@ class RealFullContextTests(unittest.TestCase):
 
     def setUp(self):
         self.box = Sandbox(self)
+        self.box.tier("enforced")
         real = self.box.home / ".claude"
         (real / "CLAUDE.md").write_text("operator instructions\n")
         shared = self.box.home / "checkout/baseline.md"
@@ -353,8 +355,8 @@ class RealFullContextTests(unittest.TestCase):
 
     def test_reads_through_the_overlay_and_never_writes_the_operators_home(self):
         root, _ = plan.prepare(self.box.plan(
-            seats=[{"id": "s", "persona": "quinn-t-shun", "isolation": "enforced",
-                    "workspace": "repo-ro", "env": ["CONVENE_STUB_FULL"]}],
+            seats=[{"id": "s", "persona": "quinn-t-shun",
+                    "scope": "repo", "env": ["CONVENE_STUB_FULL"]}],
             context="full", brief={"text": "[[stub:canary]] Review."}),
             project_root=self.box.project, range_spec="HEAD~1..HEAD")
         played, why = round_.run(root)
@@ -384,17 +386,17 @@ class RealJailTests(unittest.TestCase):
 
     def setUp(self):
         self.box = Sandbox(self)
+        self.box.tier("enforced")
 
     def test_project_is_readable_only_when_repo_ro(self):
-        for workspace, expect in (("repo-ro", "READ=ok"), ("none", "READ=fail")):
+        for workspace, expect in (("repo", "READ=ok"), ("none", "READ=fail")):
             with self.subTest(workspace=workspace):
                 # The path travels in the environment: a brief naming it
                 # would be refused for the seat that cannot see it.
                 os.environ["CONVENE_STUB_PROBE"] = str(self.box.project)
                 self.addCleanup(os.environ.pop, "CONVENE_STUB_PROBE", None)
                 root, _ = plan.prepare(self.box.plan(seats=[{"id": "s", "persona": "quinn-t-shun",
-                                                            "isolation": "enforced",
-                                                            "workspace": workspace,
+                                                            "scope": workspace,
                                                             "env": ["CONVENE_STUB_PROBE"]}],
                                                      brief={"text": "[[stub:canary]] Review."}),
                                        project_root=self.box.project, range_spec="HEAD~1..HEAD")
@@ -423,9 +425,9 @@ class RealJailTests(unittest.TestCase):
 
     def test_a_codex_seat_is_inventoried_inside_its_own_jail(self):
         """The app server must see the seat's home and login, so it runs in the jail."""
-        root, _ = plan.prepare(self.box.plan(kind="room", workspace="none", seats=[
+        root, _ = plan.prepare(self.box.plan(kind="room", scope="none", seats=[
             {"id": "x", "persona": "sec-urity", "harness": "codex", "model": "gpt-5.5",
-             "effort": "low", "isolation": "enforced"}]), project_root=self.box.project)
+             "effort": "low"}]), project_root=self.box.project)
         played, why = round_.run(root)
         got = read(root / "records/x/r001/receipt.json")
         self.assertEqual(got["status"], "answered", (played, got.get("error")))
@@ -440,10 +442,11 @@ class RealJailTests(unittest.TestCase):
 class RealJailJudgeTests(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox(self)
+        self.box.tier("enforced")
 
     def test_judge_reads_the_letters_and_cannot_reach_the_run(self):
         root, _ = plan.prepare(self.box.plan(
-            kind="fanout", isolation="enforced", judgment={"by": "judge"},
+            kind="fanout", judgment={"by": "judge"},
             seats=[{"id": "one", "persona": "connie-tinuity"},
                    {"id": "two", "persona": "archie-tecture"},
                    {"id": "judge", "persona": "quinn-t-shun"}],
@@ -467,11 +470,12 @@ class RealJailJudgeTests(unittest.TestCase):
 class RealJailWorktreeTests(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox(self)
+        self.box.tier("enforced")
 
     def test_worktree_seat_can_use_git_inside_the_jail(self):
-        root, _ = plan.prepare(self.box.plan(kind="room", workspace="none", seats=[
-            {"id": "d", "persona": "connie-tinuity", "isolation": "enforced", "tools": "write",
-             "workspace": "worktree"}],
+        root, _ = plan.prepare(self.box.plan(kind="room", scope="none", seats=[
+            {"id": "d", "persona": "connie-tinuity", "tools": "write",
+             "scope": "clone"}],
             brief={"text": "[[stub:canary]] Build."}), project_root=self.box.project)
         played, why = round_.run(root)
         got = read(root / "records/d/r001/receipt.json")
@@ -492,7 +496,7 @@ class RealJailWorktreeTests(unittest.TestCase):
         read-only object store refused every commit, and on private-home a
         seat's `git log --all` listed the others' commits."""
         root, _ = plan.prepare(self.box.plan(
-            kind="fanout", isolation="enforced", per_harness=1,
+            kind="fanout", per_harness=1,
             seats=[{"id": "one", "persona": "connie-tinuity"},
                    {"id": "two", "persona": "archie-tecture"}],
             brief={"text": "[[stub:commit-repo]] [[report:git-all]] Implement it."}),
@@ -740,11 +744,11 @@ class JailInvariantTests(unittest.TestCase):
         # Through a real launch, so the receipt is checked where it is made.
         (self.box.home / ".gemini").mkdir(exist_ok=True)
         (self.box.home / ".gemini/oauth_creds.json").write_text("{}")
+        self.box.tier("enforced")
         with patch.object(bwrap.sys, "platform", "linux"):
             root, _ = plan.prepare(self.box.plan(seats=[
                 {"id": "g", "persona": "quinn-t-shun", "harness": "agy",
-                 "model": "gemini-4-hydrogen", "effort": "low", "tools": "write",
-                 "isolation": "enforced"}]), project_root=self.box.project,
+                 "model": "gemini-4-hydrogen", "effort": "low", "tools": "write"}]), project_root=self.box.project,
                 range_spec="HEAD~1..HEAD")
             round_.run_round(root, 1)
         got = read(root / "records/g/r001/receipt.json")
@@ -801,6 +805,46 @@ class PlatformTests(unittest.TestCase):
         os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = "from-operator"
         self.assertEqual(harnesses.get("claude").credential_env(box.home / ".claude"),
                          {"CLAUDE_CODE_OAUTH_TOKEN": "from-operator"})
+
+
+class LiveDoctorTests(unittest.TestCase):
+    """`convene doctor --live`: one turn jailed, one unjailed, side by side."""
+
+    def test_both_turns_answer_and_each_names_its_tier_and_context(self):
+        box = Sandbox(self)
+        data = doctor.live("claude", box.project)
+        self.assertEqual([(t["label"], t["tier"], t["context"], t["status"]) for t in data["turns"]],
+                         [("jailed", "private-home", "blind", "answered"),
+                          ("unjailed", "none", "full", "answered")])
+        text, bad = doctor.render_live(data)
+        self.assertFalse(bad)
+        self.assertIn("✓ claude jailed (tier private-home, context blind): answered", text)
+        self.assertIn("run doctor-live-claude-unjailed-", text)
+        calls = box.calls("claude-jailed", "claude")
+        self.assertEqual(calls, [], "each turn is an ask of its own, under its own run")
+
+    def test_a_jail_that_breaks_the_cli_is_named_as_the_jails(self):
+        # The fake bwrap refuses to run anything, as a broken jail would.
+        box = Sandbox(self, fake_bwrap=True)
+        box.tier("enforced", "private-home", "none")
+        with patch.object(bwrap.sys, "platform", "linux"):
+            data = doctor.live("codex", box.project)
+        jailed, unjailed = data["turns"]
+        self.assertEqual((jailed["tier"], jailed["status"]), ("enforced", "stopped"))
+        self.assertTrue(jailed["error"], "the reason the jail stopped the seat is shown")
+        self.assertEqual(unjailed["status"], "answered")
+        text, bad = doctor.render_live(data)
+        self.assertTrue(bad)
+        self.assertIn("fails in the jail", text)
+
+    def test_the_cli_flag_names_the_harness(self):
+        box = Sandbox(self)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            from convene.cli import main
+            code = main(["--project", str(box.project), "doctor", "--live", "claude"])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("claude unjailed (tier none, context full): answered", out.getvalue())
 
 
 class DoctorTests(unittest.TestCase):

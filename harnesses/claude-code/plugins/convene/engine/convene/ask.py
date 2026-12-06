@@ -16,7 +16,7 @@ import shutil
 from pathlib import Path
 
 from convene import board, harnesses, hostpaths, plan as plan_, round as round_, runs
-from convene.storage import digest, lock, read, safe_name
+from convene.storage import digest, lock, read, safe_name, trail
 
 TITLE_LENGTH = 60
 
@@ -43,7 +43,7 @@ def _check_out(out):
         raise ValueError(f"output path already exists: {target}")
     filename = safe_name(target.name)
     if filename == "changes.patch":
-        raise ValueError("changes.patch is reserved for worktree diffs; pick another --out name")
+        raise ValueError("changes.patch is reserved for a clone seat's diff; pick another --out name")
     return target, filename
 
 
@@ -81,9 +81,13 @@ def title_of(question):
 
 
 def start(question, seat_spec, *, context, project=None, persona=None, tools=None,
-          web=None, images=None, workspace=None, effort=None, files=(), out=None, name=None,
-          timeout=None, environ=None):
-    """Prepare an ask and play its first round; returns the run directory."""
+          web=None, images=None, scope=None, effort=None, files=(), out=None, name=None,
+          timeout=None, environ=None, tier="strongest"):
+    """Prepare an ask and play its first round; returns the run directory.
+
+    ``tier`` is for `convene doctor --live` alone; every ask runs under
+    the strongest tier.
+    """
     if not str(question).strip():
         raise ValueError("the question is empty")
     target, filename = _check_out(out)
@@ -100,13 +104,13 @@ def start(question, seat_spec, *, context, project=None, persona=None, tools=Non
             supplied["tools"] = "write"
     if files:
         supplied["materials"] = _stage_files(files)
-    for key, value in (("effort", effort), ("workspace", workspace), ("web", web),
+    for key, value in (("effort", effort), ("scope", scope), ("web", web),
                        ("images", images)):
         if value is not None:
             supplied[key] = value
     project_root = runs.project_root(project)
     root, _ = plan_.freeze(supplied, plan_dir=project_root, plan_source="convene ask",
-                           project_root=project_root, name=name, environ=environ)
+                           project_root=project_root, name=name, environ=environ, tier=tier)
     round_.run_round(root, 1, timeout=timeout)
     _deliver_out(root, harness, 1, target, filename)
     return root
@@ -156,6 +160,14 @@ def result(root, n=None, *, out=None):
     n = n or (data["held"][0]["round"] if data["held"] else (published[-1] if published else 1))
     receipt_path = root / "records" / seat["id"] / f"r{n:03d}" / "receipt.json"
     got = read(receipt_path) if receipt_path.exists() else {}
+    if not got:
+        # Refused before its turn (a preflight, a missing login, a jail that
+        # could not be built): no receipt exists, and the reason is in the
+        # run trail. An ask that printed only "not run" would hide it.
+        stops = [row for row in trail(root) if row.get("event") == "stopped"
+                 and row.get("seat") == seat["id"] and row.get("round") == n]
+        if stops:
+            got = {"status": "stopped", "error": stops[-1].get("error")}
     post = board.post_path(root, seat["id"], n)
     answer = post.read_text(encoding="utf-8") if post.exists() and got.get("status") == "answered" \
         else None
@@ -176,7 +188,7 @@ def result(root, n=None, *, out=None):
             output = {"path": None, "filename": asked_file, "saved": False}
     return {"run": str(root), "name": plan["name"], "round": n, "seat": seat["id"],
             "harness": seat["harness"], "model": harnesses.model_text(seat),
-            "persona": board.label(seat), "workspace": seat["workspace"],
+            "persona": board.label(seat), "scope": seat["scope"],
             "context": seat["context"],
             "tools": seat["tools"], "status": got.get("status") or "not run",
             "answer": answer, "output": output, "served": got.get("model"),
@@ -197,7 +209,7 @@ def render(data):
     if output and output.get("saved"):
         lines.append(f"saved: {output['path']} ({output['bytes']} bytes, sha256 {output['sha256'][:12]})")
     receipt = [f"{data['harness']}/{data['model']}", data["persona"],
-               f"context {data['context']}", f"workspace {data['workspace']}",
+               f"context {data['context']}", f"scope {data['scope']}",
                f"tools {data['tools']}"]
     if data["served"]:
         receipt.append(f"served {data['served']}")

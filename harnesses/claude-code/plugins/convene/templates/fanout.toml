@@ -1,5 +1,5 @@
 # A fanout: N seats attempt the same brief, blind to each other, each in
-# its own worktree. The operator reads the attempts sealed under letters,
+# its own clone. The operator reads the attempts sealed under letters,
 # records a judgment, then unseals to learn who wrote what. With a judge
 # seat (below), `run` seals the attempts and the judge's post becomes the
 # judgment, so the steps between `run` and `unseal` fall away.
@@ -13,10 +13,10 @@
 #   convene board <name>           # now attributed
 #   convene export <name> DIR; convene prune <name>
 #
-# A fanout fixes visibility = "blind", workspace = "worktree" and
+# A fanout fixes visibility = "blind", scope = "clone" and
 # tools = "write". With no phases declared, its one attempt phase asks for
 # report.md beside the post; declared phases keep the deliverables they
-# name. changes.patch is captured from each worktree either way.
+# name. changes.patch is captured from each clone either way.
 
 schema = 1
 kind = "fanout"
@@ -27,7 +27,6 @@ post_length = 300
 harness = "claude"
 model = "opus"
 effort = "high"
-isolation = "strongest"
 context = "blind"             # independent attempts; "project" makes each follow the
                               # repository's instruction files
 instrument = "implement"

@@ -44,9 +44,10 @@ panel does not need. Every seat can search and fetch from the web unless
 brief and the repository alone, and expect the board to mark that seat
 `[no web]`. `images = true` opens image generation on agy and Codex.
 
-**Isolation.** `strongest` (the default) picks `enforced` on Linux with
-bubblewrap, else `private-home`. Set a seat to `none` only for a
-deliberate test of the difference, and expect its receipt to say so.
+**Isolation.** Not a choice: every seat runs under the strongest tier
+the machine has (`enforced` on Linux with bubblewrap, else
+`private-home`), and its receipt names it. When a seat fails in the jail
+but its CLI works by hand, run `convene doctor --live HARNESS`.
 
 **Cost.** Seats run one at a time by default. Put a cheap seat first
 when the brief is new: a broken assignment is found by whichever seat

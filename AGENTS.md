@@ -95,9 +95,13 @@ under `engine/convene/` is stdlib-only Python 3.11+, entered through
 One harness protocol (`harnesses/__init__.py`) owns every argv, private
 home, session lookup and receipt; do not add a second argv builder for a
 CLI that already has one. Isolation tiers must attest what they enforced
-and the receipt carries the attestation; `strongest` resolves at prepare
-time and the resolved tier is frozen. A run never claims more than it
-enforced. A run's records live under `$XDG_STATE_HOME/agent-toolbox/convene`
+and the receipt carries the attestation. The tier is not a setting: a
+seat takes the strongest tier available for its harness, resolved at
+prepare time and frozen (only `convene doctor --live` asks for another,
+through `freeze(tier=...)`), and tests narrow the tiers a machine
+"has" with `Sandbox.tier`. A run never claims more than it enforced, so
+a harness with no relocatable home (agy) that falls back to `none` takes
+only `context = "full"`. A run's records live under `$XDG_STATE_HOME/agent-toolbox/convene`
 and are what a backup should keep. Its environment, the seats' workspaces,
 clones and private homes, lives under `$XDG_CACHE_HOME/agent-toolbox/convene`
 at the path the frozen plan names, below a `CACHEDIR.TAG` so backups can
@@ -208,7 +212,7 @@ fix the reader; never let the seat run unchecked. The app server cannot
 ignore `config.toml` as the seat does, so an unjailed seat that ignores it
 is inventoried against a view of its home without that file.
 
-A `worktree` seat gets a private `git clone --local` of the operator's
+A `clone` seat gets a private `git clone --local` of the operator's
 repository, not a linked worktree, with its origin removed and a generic
 git identity. Linked worktrees share the operator's `.git`: the jail had
 to bind its object store read-only, so no seat could commit, and on
@@ -218,7 +222,7 @@ back to binding the operator's `.git` to give a seat one.
 
 A fanout's judge seat sees copies of the sealed letters and nothing else
 of the run. It never gets the key or `seal.json`, and never the board,
-which names every seat. It may read the repository (`repo-ro`), because
+which names every seat. It may read the repository (`scope = "repo"`), because
 the attempts' clones leave no trace there. Only the enforced tier makes
 that blindness more than the judge's good behaviour, so every other
 tier's receipt says `judging is advisory`. Seats the engine appends to act
@@ -267,7 +271,7 @@ resumes its own session, so the served-model pin and every receipt rule
 apply unchanged. Keep it one seat with no phases, judge or synthesizer; a plan that wants
 more is a room. `--file` stages read-only materials into `materials/` and
 `--out` collects a deliverable through `outbox/` (binary-safe on the board
-and in exports). Its workspace defaults to `repo-ro` only in a git checkout, and `prepare` refuses any `repo-ro`
+and in exports). Its scope defaults to `repo` only in a git checkout, and `prepare` refuses any `repo`
 seat whose project root is the home directory or above it, because an
 ask may start anywhere. The `ask` skill is model-invocable on purpose,
 and so is the operator skill; the commands stay user-typed. The Codex

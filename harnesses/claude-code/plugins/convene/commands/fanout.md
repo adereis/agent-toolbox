@@ -10,7 +10,7 @@ especially its section on reading a sealed round.
 
 Do not start a run on your own reading of a partial invocation. Follow the
 operator procedure's step 4: state the plan — range or brief, every seat as
-`harness/model` with its persona, the isolation tier each resolves to, the
+`harness/model` with its persona, the isolation tier each will run under, the
 context and tool set, the round budget — then ask and wait. Run
 immediately only when the invocation already names both the work and the
 seats. A bare invocation, or one that opens with `discuss`, is a request to

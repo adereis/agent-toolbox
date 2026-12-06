@@ -125,3 +125,83 @@ def render(data):
     bad = any(not e["installed"] or any(not p["ok"] for p in e["probes"])
               for e in data["harnesses"].values())
     return "\n".join(lines), bad
+
+
+# The one question a live check asks. It needs no tools, no files and no
+# web, so a failure is about launching the seat, not about the task.
+LIVE_QUESTION = "Reply with the single word OK and nothing else."
+
+
+def live(harness_name, project_root=None, *, timeout=None):
+    """One tiny turn jailed and one unjailed, for "is the jail breaking it?".
+
+    The jailed turn runs as every seat does: the strongest tier, blind. The
+    unjailed one runs under the `none` tier with context = "full", which is
+    as close to running the CLI by hand as convene gets. Each is an ask of
+    its own, so `status`, `board` and `prune` work on it. Two model calls'
+    worth of quota, spent only when asked.
+    """
+    import time
+
+    from convene import ask
+
+    harness = harnesses.get(harness_name)
+    if not harness.installed():
+        raise ValueError(f"{harness_name} is not on PATH")
+    try:
+        strongest = isolation.resolve("strongest", harness)
+    except ValueError as exc:
+        strongest, why = None, str(exc)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    turns = []
+    for label, tier, context in (("jailed", strongest, "blind"), ("unjailed", "none", "full")):
+        entry = {"label": label, "tier": tier, "context": context}
+        if tier is None:
+            entry.update(status="refused", error=why)
+        elif label == "jailed" and tier == "none":
+            entry.update(status="refused", error="no tier stronger than none is available "
+                         "here, so there is no jail to compare; run `convene doctor`")
+        else:
+            name = f"doctor-live-{harness_name}-{label}-{stamp}"
+            try:
+                root = ask.start(LIVE_QUESTION, harness_name, context=context,
+                                 project=project_root, scope="none", tools="none",
+                                 web=False, name=name, timeout=timeout, tier=tier)
+                got = ask.result(root, 1)
+                entry.update(run=got["name"], status=got["status"], served=got["served"],
+                             seconds=got["seconds"], error=got["error"],
+                             answer=(got["answer"] or "").strip()[:80] or None,
+                             warnings=got["warnings"])
+            except (ValueError, RuntimeError) as exc:
+                entry.update(run=name, status="refused", error=str(exc))
+        turns.append(entry)
+    return {"harness": harness_name, "turns": turns}
+
+
+def render_live(data):
+    lines = []
+    for turn in data["turns"]:
+        mark = "✓" if turn["status"] == "answered" else "✗"
+        head = (f"{mark} {data['harness']} {turn['label']} (tier {turn['tier'] or 'none available'}, "
+                f"context {turn['context']}): {turn['status']}")
+        if turn.get("served"):
+            head += f", served {turn['served']}"
+        if turn.get("seconds") is not None:
+            head += f", {turn['seconds']:.1f}s"
+        lines.append(head)
+        if turn.get("run"):
+            lines.append(f"  run {turn['run']}")
+        if turn.get("answer"):
+            lines.append(f"  answered: {turn['answer']}")
+        if turn.get("error") and turn["status"] != "answered":
+            lines.append(f"  error: {turn['error'][:600]}")
+        lines += [f"  ! {w}" for w in turn.get("warnings") or []]
+    jailed, unjailed = data["turns"]
+    if jailed["status"] != "answered" and unjailed["status"] == "answered":
+        lines.append("The CLI works on its own and fails in the jail: the error above is the "
+                     "jail's. Report it with this output.")
+    elif jailed["status"] != "answered" and unjailed["status"] != "answered":
+        lines.append("Both failed, so the CLI itself is not working (login, network or "
+                     "quota); run it by hand to see why.")
+    bad = any(t["status"] != "answered" for t in data["turns"])
+    return "\n".join(lines), bad

@@ -29,10 +29,19 @@ ASK_PERSONA = "consultant"
 # `sealed` is the judge's alone: it sees the attempts under letters, never
 # the board. `[judgment] by` assigns it; a plan cannot.
 VISIBILITY = ("board", "blind", "sealed")
-WORKSPACES = ("none", "repo-ro", "worktree")
+# What files a seat sees: none, the repository read-only, or its own clone.
+SCOPES = ("none", "repo", "clone")
 COMPACTION = ("forbid", "allow")
-SEAT_FIELDS = ("harness", "model", "effort", "tools", "isolation", "visibility", "workspace",
+SEAT_FIELDS = ("harness", "model", "effort", "tools", "visibility", "scope",
                "compaction", "web", "images", "context")
+# Fields of earlier versions, refused by name with what replaced them.
+RETIRED = {
+    "workspace": "`workspace` is now `scope`: \"none\", \"repo\" (was \"repo-ro\") or "
+                 "\"clone\" (was \"worktree\")",
+    "isolation": "the isolation tier is not a setting: every seat runs under the strongest "
+                 "tier this machine has, and its receipt names it; `convene doctor --live "
+                 "HARNESS` compares a jailed turn with an unjailed one",
+}
 # Grants are gone: web and images are switches, and what the others opened
 # comes with the seat's context. A plan still naming one is refused.
 GRANTS_GONE = ("`grants` is gone: set context = \"project\" for the repository's "
@@ -43,7 +52,7 @@ GRANTS_GONE = ("`grants` is gone: set context = \"project\" for the repository's
 # hatch for what has no name, recorded in the receipt.
 ACCESS_FIELDS = ("claude_args", "codex_args", "agy_args", "env")
 DEFAULTS = {"harness": "claude", "model": None, "effort": "high", "tools": "read",
-            "isolation": "strongest", "visibility": "board", "workspace": "none",
+            "isolation": "strongest", "visibility": "board", "scope": "none",
             "compaction": "forbid", "rounds": 1, "jobs": None, "per_harness": 2,
             "post_length": 400, **harnesses.ABILITIES, "context": None,
             "claude_args": [], "codex_args": [], "agy_args": [], "env": []}
@@ -104,7 +113,7 @@ def _phases(supplied, rounds, seat_ids, kind):
         if "deliverable" in phase:
             safe_name(phase["deliverable"])
             if phase["deliverable"] == "changes.patch":
-                raise ValueError("changes.patch is captured from a worktree seat; do not declare it")
+                raise ValueError("changes.patch is captured from a clone seat; do not declare it")
         if "instruction" in phase and not isinstance(phase["instruction"], str):
             raise ValueError(f"phase {phase.get('name')!r}: instruction must be text")
         if "length" in phase and (not isinstance(phase["length"], int) or phase["length"] < 1):
@@ -149,6 +158,9 @@ def _access(item, defaults, seat):
     """Extra arguments and environment names, seat over defaults."""
     if "grants" in item:
         raise ValueError(f"seat {seat['id']!r}: {GRANTS_GONE}")
+    for field, why in RETIRED.items():
+        if field in item:
+            raise ValueError(f"seat {seat['id']!r}: {why}")
     key = f"{seat['harness']}_args"
     args = item.get("args", item.get(key, defaults.get(key, [])))
     if not isinstance(args, list) or any(not isinstance(a, str) for a in args):
@@ -186,11 +198,11 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
                          "the plan or on the seat, chosen for this run:\n"
                          + "\n".join(f"  {name}: {text}"
                                      for name, text in harnesses.CONTEXTS.items()))
-    if seat["context"] == "project" and seat["workspace"] == "none":
+    if seat["context"] == "project" and seat["scope"] == "none":
         raise ValueError(f"seat {seat['id']!r}: context = \"project\" loads the repository's "
-                         "instruction files, and workspace = \"none\" gives the seat no "
-                         "repository; give it workspace = \"repo-ro\" or \"worktree\", or "
-                         "choose context = \"blind\" or \"full\"")
+                         "instruction files, and scope = \"none\" gives the seat no "
+                         "repository; give it scope = \"repo\" or \"clone\", or choose "
+                         "context = \"blind\" or \"full\"")
     if seat["tools"] not in harness.tool_sets:
         if "tools" in item:
             # Asked for by name on this seat: refuse rather than quietly give
@@ -210,10 +222,10 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
         seat["tools"] = harness.tool_sets[0]
     if seat["visibility"] not in VISIBILITY:
         raise ValueError(f"seat {seat['id']!r}: visibility must be one of {', '.join(VISIBILITY)}")
-    if seat["workspace"] not in WORKSPACES:
-        raise ValueError(f"seat {seat['id']!r}: workspace must be one of {', '.join(WORKSPACES)}")
-    if seat["workspace"] == "worktree" and seat["tools"] != "write":
-        raise ValueError(f"seat {seat['id']!r}: a worktree seat needs tools = \"write\"")
+    if seat["scope"] not in SCOPES:
+        raise ValueError(f"seat {seat['id']!r}: scope must be one of {', '.join(SCOPES)}")
+    if seat["scope"] == "clone" and seat["tools"] != "write":
+        raise ValueError(f"seat {seat['id']!r}: a clone seat needs tools = \"write\"")
     if (seat["images"] and not harness.capabilities.image_generation
             and not harnesses.opened(seat, "mcp")):
         raise ValueError(f"seat {seat['id']!r}: {seat['harness']} has no built-in image "
@@ -239,12 +251,24 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
                          f"{seat['model']} ({resolved.get('catalog')}); set compaction = "
                          "\"allow\" to run without pinning the window")
     try:
-        seat["isolation"] = isolation.resolve(seat["isolation"], harness)
+        # Always "strongest"; only `convene doctor --live` asks for another.
+        seat["isolation"] = isolation.resolve(defaults["isolation"], harness)
     except ValueError as exc:
         raise ValueError(f"seat {seat['id']!r}: {exc}") from exc
     if seat["context"] == "full" and seat["isolation"] == "private-home":
         from convene.isolation.private_home import FULL_NEEDS_OVERLAY
         raise ValueError(f"seat {seat['id']!r}: {FULL_NEEDS_OVERLAY}")
+    if (seat["context"] != "full" and seat["isolation"] == "none"
+            and not harness.home_variable):
+        # Nothing relocates this harness's home outside the jail, so a seat
+        # run without it reads the operator's whole setup, whatever its
+        # context says. Refused rather than run claiming a context it lacks.
+        raise ValueError(f"seat {seat['id']!r}: {seat['harness']} reads the operator's "
+                         f"~/{harness.home_name} wherever it runs, and only the enforced tier "
+                         f"(Linux, bubblewrap) gives it a private one, so context = "
+                         f"\"{seat['context']}\" cannot hold on this machine. Install "
+                         "bubblewrap (Fedora: dnf install bubblewrap; Debian: apt install "
+                         "bubblewrap), or use context = \"full\"")
     seat["persona"] = personas.resolve(item.get("persona", defaults.get("persona")), project_root) \
         if item.get("persona", defaults.get("persona")) is not None else None
     if seat["persona"] is None:
@@ -269,7 +293,7 @@ def _start_text(plan, seat, common, private):
                  "are on the board under board/ in your working directory. You do not carry out "
                  "the brief yourself; you read what they made and write the one account a reader "
                  "needs, citing each of them by the id the board shows in parentheses.\n\n")
-        if any(s["workspace"] == "worktree" for s in plan["seats"]):
+        if any(s["scope"] == "clone" for s in plan["seats"]):
             # Without this, a live synthesizer searched for repo/, found none,
             # and reported the missing checkout as the attempts' failure.
             text += ("Their checkouts are not available to you, by design: the changes.patch "
@@ -304,10 +328,10 @@ def _start_text(plan, seat, common, private):
     reads = staging.listing(common + private)
     if reads:
         text += "# Materials\n\nThe files under materials/ in your working directory:\n\n" + reads + "\n\n"
-    if seat["workspace"] == "repo-ro":
+    if seat["scope"] == "repo":
         text += (f"The repository is at {plan['project_root']}, read-only. Cite files by "
                  "their path there.\n\n")
-    elif seat["workspace"] == "worktree":
+    elif seat["scope"] == "clone":
         # Untracked files ship too, so a seat must hear that its build output
         # does: live seats left __pycache__/ behind, and reviewers and judges
         # then blamed them for committing bytecode they never added.
@@ -363,15 +387,20 @@ def _check_repo_ro(seats, project_root):
     root = Path(project_root).resolve()
     if root == home or root in home.parents:
         for seat in seats:
-            if seat["workspace"] == "repo-ro":
-                raise ValueError(f"seat {seat['id']!r}: workspace = \"repo-ro\" would bind {root}, "
+            if seat["scope"] == "repo":
+                raise ValueError(f"seat {seat['id']!r}: scope = \"repo\" would bind {root}, "
                                  "which holds your home directory, into the seat; run from the "
-                                 "project's own directory, or give the seat workspace = \"none\"")
+                                 "project's own directory, or give the seat scope = \"none\"")
 
 
 def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, range_spec=None,
-           environ=None, overrides=None):
-    """`prepare` for a plan already read into a table; `convene ask` builds one."""
+           environ=None, overrides=None, tier="strongest"):
+    """`prepare` for a plan already read into a table; `convene ask` builds one.
+
+    ``tier`` is not a plan setting: every run takes the strongest tier.
+    Only `convene doctor --live` names another, to compare a jailed turn
+    with an unjailed one.
+    """
     plan_dir = Path(plan_dir)
     project_root = runs.project_root(project_root)
     schema = supplied.get("schema", SCHEMA)
@@ -409,6 +438,10 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
     defaults["persona"] = supplied.get("persona", defaults.get("persona"))
     if "grants" in supplied:
         raise ValueError(GRANTS_GONE)
+    for field, why in RETIRED.items():
+        if field in supplied:
+            raise ValueError(why)
+    defaults["isolation"] = tier
     defaults["env"] = _names(defaults["env"], "env")
     if overrides:
         defaults.update(overrides)
@@ -422,8 +455,8 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
     post_length = supplied.get("post_length", defaults.get("post_length", DEFAULTS["post_length"]))
     if not isinstance(post_length, int) or post_length < 1:
         raise ValueError("post_length must be a positive word count")
-    if kind == "panel" and "workspace" not in supplied:
-        defaults["workspace"] = "repo-ro"
+    if kind == "panel" and "scope" not in supplied:
+        defaults["scope"] = "repo"
     if kind == "ask":
         # One seat, one round per question; a follow-up raises the budget by
         # one, so nothing here may schedule a second seat or a phase.
@@ -434,16 +467,16 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
             raise ValueError("an ask starts with one round; `convene ask --to` adds each follow-up")
         if len(supplied.get("seats") or []) != 1:
             raise ValueError("an ask has exactly one seat")
-        if "workspace" not in supplied:
+        if "scope" not in supplied:
             # The project the question is about, when there is one to show.
-            defaults["workspace"] = "repo-ro" if runs.is_checkout(project_root) else "none"
-        if supplied.get("workspace", defaults["workspace"]) == "worktree":
+            defaults["scope"] = "repo" if runs.is_checkout(project_root) else "none"
+        if supplied.get("scope", defaults["scope"]) == "clone":
             raise ValueError("an ask reads the repository at most; use a room or a fanout for "
                              "a seat that changes it")
     if kind == "fanout":
         # Blind by construction: the seats never see each other, each gets
         # its own checkout, and the operator reads the results sealed.
-        for key, value in (("visibility", "blind"), ("workspace", "worktree"), ("tools", "write")):
+        for key, value in (("visibility", "blind"), ("scope", "clone"), ("tools", "write")):
             if supplied.get(key, value) != value:
                 raise ValueError(f"a fanout fixes {key} = \"{value}\"; use kind = \"room\" for "
                                  "anything else")
@@ -471,21 +504,21 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
         if synthesizer and item.get("id") == synthesizer:
             # The synthesizer reads the board and never works blind; a
             # fanout's other seats keep the kind's own settings.
-            item = {**item, "visibility": "board", "workspace": item.get("workspace", "none"),
+            item = {**item, "visibility": "board", "scope": item.get("scope", "none"),
                     "tools": item.get("tools", "read")}
-            seats.append(_seat(item, {**defaults, "visibility": "board", "workspace": "none",
+            seats.append(_seat(item, {**defaults, "visibility": "board", "scope": "none",
                                       "tools": "read"}, project_root, plan_dir, environ))
         elif judge and item.get("id") == judge:
             # The judge sees the lettered attempts and never the board, which
             # names every seat. The repository may come along read-only for
             # context: the attempts are private clones in the run directory,
             # so nothing in the operator's repository records them.
-            if item.get("workspace", "none") not in ("none", "repo-ro"):
-                raise ValueError(f"the judge {judge!r} takes workspace = \"none\" or "
-                                 "\"repo-ro\": it rules on the attempts, it does not make one")
-            item = {**item, "visibility": "sealed", "workspace": item.get("workspace", "none"),
+            if item.get("scope", "none") not in ("none", "repo"):
+                raise ValueError(f"the judge {judge!r} takes scope = \"none\" or "
+                                 "\"repo\": it rules on the attempts, it does not make one")
+            item = {**item, "visibility": "sealed", "scope": item.get("scope", "none"),
                     "tools": item.get("tools", "read")}
-            seats.append(_seat(item, {**defaults, "visibility": "sealed", "workspace": "none",
+            seats.append(_seat(item, {**defaults, "visibility": "sealed", "scope": "none",
                                       "tools": "read"}, project_root, plan_dir, environ))
             if seats[-1]["context"] == "full":
                 raise ValueError(f"the judge {judge!r} rules on the attempts blind, and "
@@ -546,7 +579,7 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
     if kind == "ask" and supplied.get("deliverable"):
         safe_name(supplied["deliverable"])
         if supplied["deliverable"] == "changes.patch":
-            raise ValueError("changes.patch is captured from a worktree seat; do not declare it")
+            raise ValueError("changes.patch is captured from a clone seat; do not declare it")
         phases[0]["deliverable"] = supplied["deliverable"]
     if kind == "fanout" and not declared_by_plan:
         # The attempt phase the engine generated asks for a report; phases a
@@ -556,7 +589,7 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
             if phase.get("seats") not in alone:
                 phase["deliverable"] = "report.md"
     _check_deliverables(phases, seats)
-    if any(s["workspace"] == "worktree" for s in seats):
+    if any(s["scope"] == "clone" for s in seats):
         base = workspace.base_commit(project_root)
     else:
         base = None
@@ -607,7 +640,7 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
         work = runs.seat_work(root, frozen, seat["id"])
         for sub in ("outbox", "board"):
             (work / sub).mkdir(parents=True)
-        if seat["workspace"] == "worktree":
+        if seat["scope"] == "clone":
             workspace.create(project_root, work, base)
         staged = staging.stage(common + private, work / "materials")
         seat["materials"] = [m for m in staged if m["path"] not in {c["path"] for c in common}]

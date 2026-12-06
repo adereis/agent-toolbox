@@ -171,7 +171,7 @@ def attributed(text, plan):
 
 
 def collect_made(root, plan, seat, n):
-    """Move the seat's declared files out of its outbox, and capture its worktree."""
+    """Move the seat's declared files out of its outbox, and capture its clone's changes."""
     name = seat["id"]
     outbox = runs.seat_work(root, plan, name) / "outbox"
     asked = deliverable(plan, n, root)
@@ -187,7 +187,7 @@ def collect_made(root, plan, seat, n):
         written.unlink()
         event(root, round=n, seat=name, event="made" if file == asked else "revised",
               file=file, bytes=kept.stat().st_size, sha256=digest(kept))
-    if seat["workspace"] == "worktree":
+    if seat["scope"] == "clone":
         patch = workspace.capture(runs.seat_work(root, plan, name) / workspace.REPO,
                                   plan["base_commit"])
         if patch.strip():

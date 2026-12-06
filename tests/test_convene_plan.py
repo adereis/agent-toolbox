@@ -28,7 +28,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(read(root / "plan-digest.json")["sha256"],
                          __import__("convene.storage", fromlist=["digest"]).digest(root / "plan.json"))
         seat = frozen["seats"][0]
-        self.assertEqual(seat["workspace"], "repo-ro", "a panel stands in the read-only repository")
+        self.assertEqual(seat["scope"], "repo", "a panel stands in the read-only repository")
         self.assertEqual(seat["isolation"], "private-home")
         self.assertEqual(seat["tools"], "read")
         self.assertEqual(seat["model"], "opus")
@@ -196,7 +196,7 @@ class PlanTests(unittest.TestCase):
         # harness whose catalog the sandbox can stand in for.
         for name, expected, extra in (("claude", "opus", {}),
                                       ("codex", "gpt-5.6-terra", {}),
-                                      ("agy", "gemini-4-neon-high", {"isolation": "none"})):
+                                      ("agy", "gemini-4-neon-high", {"context": "full"})):
             with self.subTest(harness=name):
                 root, frozen = self.prepare(self.box.plan(model=None, seats=[
                     {"id": "a", "persona": "sec-urity", "harness": name, **extra}]))
@@ -206,7 +206,7 @@ class PlanTests(unittest.TestCase):
         """A review panel writes `tools = "read"` once, for every seat."""
         root, frozen = self.prepare(self.box.plan(tools="read", seats=[
             {"id": "a", "persona": "sec-urity", "harness": "agy",
-             "model": "gemini-4-carbon", "isolation": "none"}]))
+             "model": "gemini-4-carbon", "context": "full"}]))
         seat = frozen["seats"][0]
         self.assertEqual(seat["tools"], "write")
         self.assertEqual(seat["tools_relaxed"]["requested"], "read")
@@ -216,7 +216,7 @@ class PlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot confine a seat"):
             self.prepare(self.box.plan(seats=[
                 {"id": "a", "persona": "sec-urity", "harness": "agy",
-                 "model": "gemini-4-carbon", "isolation": "none", "tools": "read"}]))
+                 "model": "gemini-4-carbon", "context": "full", "tools": "read"}]))
 
     def test_every_harness_can_take_raw_arguments_from_the_plan(self):
         """`agy` is a first-class harness, so `agy_args` must reach the seat."""
@@ -229,9 +229,9 @@ class PlanTests(unittest.TestCase):
         for fields, message in (
             ({"synthesis": {"by": "skeptic"}}, "needs at least one other seat"),
             ({"synthesis": {"by": 3}}, "synthesis.by must be"),
-            ({"workspace": "worktree"}, "needs tools"),
+            ({"scope": "clone"}, "needs tools"),
             ({"phases": [{"name": "a", "rounds": 1, "deliverable": "changes.patch"}]},
-             "captured from a worktree"),
+             "captured from a clone seat"),
         ):
             with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, message):
                 self.prepare(self.box.plan(**fields))
@@ -315,11 +315,8 @@ class TemplateTests(unittest.TestCase):
                     "fanout": {"one": "blind", "two": "blind", "three": "blind"}}
         for name, contexts in expected.items():
             with self.subTest(template=name):
-                # The tier is pinned so the test runs where bwrap is absent.
-                text = (PLUGIN / "templates" / f"{name}.toml").read_text()
                 plan_file = box.root / f"{name}.toml"
-                plan_file.write_text(text.replace('isolation = "strongest"',
-                                                  'isolation = "private-home"'))
+                plan_file.write_text((PLUGIN / "templates" / f"{name}.toml").read_text())
                 _, frozen = plan.prepare(plan_file, project_root=box.project, name=f"t-{name}",
                                          range_spec="HEAD~1..HEAD" if name == "panel" else None)
                 self.assertEqual({s["id"]: s["context"] for s in frozen["seats"]}, contexts)

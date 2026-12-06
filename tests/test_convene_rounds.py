@@ -23,7 +23,7 @@ class RoundTests(unittest.TestCase):
         fields.setdefault("seats", [{"id": "a", "persona": "archie-tecture"},
                                     {"id": "b", "persona": "quinn-t-shun", "harness": "codex",
                                      "model": "gpt-5.5", "effort": "low"}])
-        fields.setdefault("workspace", "none")
+        fields.setdefault("scope", "none")
         root, frozen = plan.prepare(self.box.plan(**fields), project_root=self.box.project)
         return root, frozen
 
@@ -182,7 +182,7 @@ class RoundTests(unittest.TestCase):
 
     def test_worktree_seat_changes_are_captured_and_pruned(self):
         root, frozen = self.prepare(rounds=1, seats=[
-            {"id": "d", "persona": "connie-tinuity", "tools": "write", "workspace": "worktree"}],
+            {"id": "d", "persona": "connie-tinuity", "tools": "write", "scope": "clone"}],
             brief={"text": "[[stub:edit-repo]] Build it."})
         tree = environment_of(root) / "work/d/repo"
         self.assertTrue((tree / "app.py").is_file())
@@ -228,7 +228,7 @@ class RoundTests(unittest.TestCase):
         the operator's repository keeps a registration for. They also predate
         the cache, so their workspaces stay and only repositories and homes go."""
         root, _ = self.prepare(rounds=1, seats=[
-            {"id": "d", "persona": "connie-tinuity", "tools": "write", "workspace": "worktree"}])
+            {"id": "d", "persona": "connie-tinuity", "tools": "write", "scope": "clone"}])
         self.as_older_run(root)
         tree = root / "work/d/repo"
         __import__("shutil").rmtree(tree)

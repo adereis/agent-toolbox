@@ -59,6 +59,11 @@ class Sandbox:
         for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN",
                      "ANTHROPIC_API_KEY"):
             os.environ.pop(name, None)
+        self.testcase = testcase
+        # A plan names no tier; the engine takes the strongest this machine
+        # has. Tests choose which tiers the machine "has" instead, so they
+        # run the same with and without bubblewrap installed.
+        self.tier("private-home", "none")
         if claude_credentials:
             self.write_claude_credentials()
         if codex_auth:
@@ -116,7 +121,7 @@ class Sandbox:
         materials = fields.pop("materials", [])
         tables = {k: fields.pop(k) for k in list(fields) if isinstance(fields[k], list)
                   and fields[k] and isinstance(fields[k][0], dict)}
-        base = {"schema": 1, "kind": "panel", "title": "Test panel", "isolation": "private-home",
+        base = {"schema": 1, "kind": "panel", "title": "Test panel",
                 "brief": {"text": "Review this change carefully."}, "harness": "claude",
                 "model": "opus", "effort": "high", "context": "blind"}
         base.update(fields)
@@ -148,6 +153,15 @@ class Sandbox:
         path = self.root / name
         path.write_text("\n".join(lines) + "\n")
         return path
+
+    def tier(self, *names):
+        """Make `strongest` walk only these tiers, as if the machine had no other.
+
+        Applies to every plan prepared after the call, until the test ends.
+        """
+        patcher = patch("convene.isolation.TIERS", tuple(names))
+        patcher.start()
+        self.testcase.addCleanup(patcher.stop)
 
     def calls(self, seat, harness):
         path = self.cache / "agent-toolbox/convene"
