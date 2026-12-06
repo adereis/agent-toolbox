@@ -279,7 +279,7 @@ class FanoutTests(unittest.TestCase):
         data = round_.status(root)
         self.assertEqual(data["withheld"], [1, 2])
         self.assertTrue(data["next"].startswith(f"convene unseal {root.name}; the judgment by judge"))
-        flags = data["seats"]["judge"]["receipts"][2]["red_flags"]
+        flags = data["seats"]["judge"]["receipts"][2]["warnings"]
         self.assertTrue(any(f.startswith("judging is advisory") for f in flags), flags)
         with self.assertRaisesRegex(ValueError, "judgment.md is on file, so `convene unseal`"):
             seal.guard(root, frozen, "the board")

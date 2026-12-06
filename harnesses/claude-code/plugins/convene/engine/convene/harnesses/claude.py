@@ -9,8 +9,8 @@ import time
 from pathlib import Path
 
 from convene import quota
-from convene.harnesses import (Capabilities, Harness, granted, guard_text, is_family,
-                               may_search, model_matches)
+from convene.harnesses import (Capabilities, Harness, NETWORK_COMMAND, closed_tools_used,
+                               granted, guard_text, is_family, may_search, model_matches)
 from convene.storage import read, rows, write
 
 # Claude Code resolves its own aliases to the latest model of each family,
@@ -252,14 +252,17 @@ class Claude(Harness):
         init = [r for r in stream if r.get("type") == "system" and r.get("subtype") == "init"]
         if len(init) != 1:
             raise RuntimeError("Claude init row missing or duplicated")
+        warnings = []
         if init[0].get("mcp_servers") and not granted(seat, "mcp"):
-            raise RuntimeError("Claude MCP configuration drift: servers reached the seat")
+            names = ", ".join(sorted(str(s.get("name", s)) if isinstance(s, dict) else str(s)
+                                     for s in init[0]["mcp_servers"]))
+            warnings.append(f"context drift: MCP servers loaded that the seat was not given: {names}")
         if init[0].get("output_style") not in (None, "default"):
-            raise RuntimeError(f"Claude output style drift: {init[0].get('output_style')}")
+            warnings.append(f"context drift: output style {init[0].get('output_style')!r} loaded")
         paths = self.session_paths(home, sid)
         if len(paths) != 1:
             raise RuntimeError(f"expected one native Claude session for {sid}, found {len(paths)}")
-        self._check_calls(seat, calls)
+        warnings += self._check_calls(seat, calls)
         if not answer.strip():
             raise RuntimeError("empty completed answer")
         return {
@@ -269,22 +272,29 @@ class Claude(Harness):
             "usage": usage, "tool_calls": len(calls),
             "tools_used": sorted({c.get("name", "") for c in calls}),
             "native_transcripts": [str(p) for p in paths], "answer": answer,
+            "warnings": warnings,
         }
 
     def _check_calls(self, seat, calls):
-        if seat["tools"] == "none" and calls:
-            raise RuntimeError("tool use violates the declared no-tools policy")
+        """Warnings for tools the seat was not given; a delegation fails the turn.
+
+        A seat is trusted, so using a closed tool is something to read the
+        answer with, not a reason to discard it. Delegation is different: a
+        sub-agent's work would reach the answer under a model the receipt
+        cannot name.
+        """
         for call in calls:
             tool = call.get("name") or call.get("type", "")
-            if re.search(r"^mcp__", tool) and not granted(seat, "mcp"):
-                raise RuntimeError(f"connected-service tool reached the seat: {tool}")
             if re.search(r"subagent|^Task$|^Agent$", tool, re.I):
-                raise RuntimeError(f"delegation tool reached the seat: {tool}")
-            if not may_search(seat) and re.search(r"WebSearch|WebFetch", tool):
-                raise RuntimeError(f"network tool use violates the declared policy: {tool}")
-            command = str((call.get("input") or {}).get("command", ""))
-            if not may_search(seat) and re.search(r"https?://|\b(curl|wget)\b", command):
-                raise RuntimeError("network use in a shell command violates the declared policy")
+                raise RuntimeError(f"delegation tool reached the seat: {tool}; its work would "
+                                   "be credited to a model the receipt cannot name")
+        return closed_tools_used(seat, [
+            ("mcp" if re.search(r"^mcp__", tool) else
+             "web" if re.search(r"WebSearch|WebFetch", tool) else
+             "web" if NETWORK_COMMAND.search(str((call.get("input") or {}).get("command", "")))
+             else
+             "tool", tool)
+            for call in calls for tool in [call.get("name") or call.get("type", "")]])
 
     def usage_totals(self, usage):
         if not isinstance(usage, dict) or not usage:

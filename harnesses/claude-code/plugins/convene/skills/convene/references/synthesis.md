@@ -9,7 +9,7 @@ you raised it yourself; the evidence; whether you verified it against
 the repository; and what would settle it. Then disagreements, with your
 ruling or your reason for not ruling. Then coverage: what the panel
 checked and what it did not. Then the receipts, copied from
-`convene status`, and every red flag verbatim.
+`convene status`, and every warning verbatim.
 
 **Attribute honestly.** A finding is a seat's until you verified it.
 Say "the skeptic (Opus) found and I confirmed" or "the maintainer
@@ -27,4 +27,4 @@ labeled as yours, so the reader can tell the panel's coverage from
 your own.
 
 **Report to the user in this order:** the verdict in one paragraph;
-the findings list; the receipts and red flags; where the export is.
+the findings list; the receipts and warnings; where the export is.

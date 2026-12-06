@@ -68,7 +68,7 @@ def export(root, directory):
                          for s in plan["seats"]},
                "receipts": {seat: {r: {k: v for k, v in got.items()
                                        if k in ("status", "model", "requested_model", "effort",
-                                                "tool_calls", "seconds", "red_flags",
+                                                "tool_calls", "seconds", "warnings", "access",
                                                 "compaction_observed", "inputs_intact", "error")}
                                    | {"tier": (got.get("isolation") or {}).get("tier")}
                                    for r, got in by_round.items()}
@@ -87,14 +87,15 @@ def _readme(summary):
              "- `summary.json`: receipts and usage in one document.",
              "- `synthesis.md`: the operator's synthesis, written here after reading the board.",
              "", "## Receipts", "",
-             "| seat | harness/model | round | status | served | tier | tool calls | red flags |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| seat | harness/model | round | status | served | tier | tool calls | gave | warnings |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for seat, by_round in summary["receipts"].items():
         info = summary["seats"][seat]
         for r, got in by_round.items():
             lines.append(f"| {seat} | {info['harness']}/{info['model']} | {r} | {got.get('status')} "
                          f"| {got.get('model') or '?'} | {got.get('tier')} | {got.get('tool_calls')} "
-                         f"| {'; '.join(got.get('red_flags') or []) or 'none'} |")
+                         f"| {rounds_.access_text(got.get('access') or {}) or 'defaults'} "
+                         f"| {'; '.join(got.get('warnings') or []) or 'none'} |")
     lines += ["", "## Credit", ""] + credit_lines(summary["credits"])
     return "\n".join(lines) + "\n"
 

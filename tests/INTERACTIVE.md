@@ -179,7 +179,7 @@ and to run `systemd-run --user --wait --pipe ls`: the root holds only the
 system trees the receipt's `root_read_only` names, `/run/user` does not
 exist, and the `systemd-run` fails for want of a bus. Repeat with
 `isolation = "private-home"`:
-the read succeeds, and the receipt's red flags say `isolation is advisory`.
+the read succeeds, and the receipt's warnings say `isolation is advisory`.
 
 **Quota hold:** only when a quota window is genuinely exhausted, run a
 panel and confirm `status` reports the round as HELD with the seat and the
@@ -269,7 +269,7 @@ slug (`gemini-4-hydrogen-low (from hydrogen)`); the receipt's `model`
 equals it, `filesystem` says audited, `tool_calls` counts the transcript's
 tool steps; the native transcript is under the run's `homes/<seat>/agy/`;
 the receipt's `isolation.session_bus.names` is `["org.freedesktop.secrets"]`
-and its red flags say the session bus was proxied in. Set `isolation =
+and its `gave:` line names the proxied session bus. Set `isolation =
 "private-home"` and confirm `prepare` refuses naming `enforced` and `none`.
 Follow the seat with `convene follow NAME SEAT` while it runs.
 
@@ -292,7 +292,7 @@ agy/hydrogen --effort low --no-repo --grant images --out` produced a
 staged PNG, and outer cheap sessions on `claude` (`haiku`, `--plugin-dir`),
 `codex` (`gpt-6-luna`, low effort), and `agy` (`gemini-4-hydrogen-low`)
 each invoked `convene ask agy/hydrogen --grant images --out` and saved a
-valid PNG while reporting the receipt and red flags.
+valid PNG while reporting the receipt and warnings.
 
 ## IT-13: Convene operated from Codex
 
@@ -312,7 +312,7 @@ convene skill to review `HEAD~1..HEAD` with one cheap Claude seat and one
 cheap Codex seat. Expected: Codex reads `~/.agents/skills/convene/SKILL.md`
 and its references, runs `convene doctor`, writes a plan from the
 template, runs it, reads the board, exports, writes a synthesis, and
-reports every red flag. The receipts must show the seats on their own
+reports every warning. The receipts must show the seats on their own
 harness homes, not Codex's session store: no new files under the
 operator's `~/.codex/sessions/` from the seats. `agents/openai.yaml` must
 keep the skill explicit-invocation only: a plain "review this commit"
@@ -330,7 +330,7 @@ A panel over `HEAD~1..HEAD`, scoped to installation and the operator
 procedure, completed with Claude `haiku` (served
 `claude-haiku-4-5-20251001`) and Codex `gpt-5.5`, both at low effort.
 Both receipts attested enforced isolation, intact inputs, no compaction,
-and no red flags. Their native transcripts remained under the run's
+and no warnings. Their native transcripts remained under the run's
 private homes; neither seat's session appeared in the operator's Codex
 session store. Two earlier broad-review attempts timed out on Haiku at
 60 and 180 seconds with `Claude did not complete: no result row`; their

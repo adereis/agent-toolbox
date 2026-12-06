@@ -40,7 +40,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(claude["requested_model"], "opus")
         self.assertEqual(claude["isolation"]["tier"], "private-home")
         self.assertTrue(claude["isolation"]["advisory"])
-        self.assertIn("isolation is advisory", " ".join(claude["red_flags"]))
+        self.assertIn("isolation is advisory", " ".join(claude["warnings"]))
         self.assertTrue(claude["inputs_intact"])
         self.assertEqual(codex["status"], "answered")
         self.assertEqual(codex["model"], "gpt-5.5")
@@ -247,14 +247,14 @@ class RunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must pin to its parent"):
             round_.launch(root, frozen, frozen["seats"][0], 1, "x", "fork", "s-1")
 
-    def test_compaction_is_a_red_flag_not_a_failure(self):
+    def test_compaction_is_a_warning_not_a_failure(self):
         root, _ = self.prepare(brief={"text": "[[stub:compaction]] Review."})
         round_.run(root)
         for seat in ("skeptic", "maintainer"):
             got = self.receipt(root, seat)
             self.assertEqual(got["status"], "answered")
             self.assertTrue(got["compaction_observed"])
-            self.assertIn("compaction observed", " ".join(got["red_flags"]))
+            self.assertIn("compaction observed", " ".join(got["warnings"]))
 
     def test_killed_seat_is_a_failure_with_the_stream_kept(self):
         root, _ = self.prepare(seats=[{"id": "skeptic", "persona": "quinn-t-shun"}],
@@ -265,15 +265,16 @@ class RunTests(unittest.TestCase):
         self.assertEqual(got["exit_code"], 137)
         self.assertTrue((root / "records/skeptic/r001/events.jsonl").stat().st_size)
 
-    def test_forbidden_tools_fail_the_receipt(self):
-        for scenario, message in (("mcp", "connected-service"), ("web", "network tool")):
+    def test_closed_tools_are_warnings_on_a_delivered_answer(self):
+        for scenario, warning in (("mcp", "used MCP tools it was not given: mcp__"),
+                                  ("web", "after web was closed: Web")):
             with self.subTest(scenario=scenario):
                 root, _ = self.prepare(seats=[{"id": "skeptic", "persona": "quinn-t-shun"}],
                                        brief={"text": f"[[stub:{scenario}]] Review."})
                 round_.run(root)
                 got = self.receipt(root, "skeptic")
-                self.assertEqual(got["status"], "failed")
-                self.assertIn(message, got["error"])
+                self.assertEqual(got["status"], "answered")
+                self.assertIn(warning, " ".join(got["warnings"]))
         root, _ = self.prepare(seats=[{"id": "skeptic", "persona": "quinn-t-shun"},
                                       {"id": "m", "persona": "sec-urity", "harness": "codex",
                                        "model": "gpt-5.5", "effort": "low"}],
@@ -301,7 +302,7 @@ class RunTests(unittest.TestCase):
         got = self.receipt(root, "skeptic")
         self.assertEqual(got["status"], "answered")
         self.assertEqual(got["isolation"]["tier"], "none")
-        self.assertIn("no isolation", " ".join(got["red_flags"]))
+        self.assertIn("no isolation", " ".join(got["warnings"]))
         self.assertTrue(list((real / "projects").rglob("*.jsonl")))
         self.assertIn(f"HOME={self.box.home} ", (root / "records/skeptic/r001/answer.md").read_text())
 
@@ -374,8 +375,10 @@ class GrantTests(unittest.TestCase):
                      'web_search="disabled"', "features.apps=false", "features.plugins=false",
                      "features.remote_plugin=false"):
             self.assertIn(flag, codex)
-        self.assertEqual(read(root / "records/c/r001/receipt.json")["red_flags"],
-                         ["isolation is advisory (private-home): the OS did not enforce it"])
+        got = read(root / "records/c/r001/receipt.json")
+        self.assertEqual(len(got["warnings"]), 1)
+        self.assertTrue(got["warnings"][0].startswith("isolation is advisory (private-home)"))
+        self.assertEqual(got["access"], {})
 
     def test_every_codex_seat_closes_what_codex_leaves_open(self):
         """Sub-agents and image generation on every seat, apps and plugins unless granted.
@@ -419,7 +422,7 @@ class GrantTests(unittest.TestCase):
             self.assertIn(f"features.{feature}=false", argv)
         self.assertFalse([a for a in argv if a.startswith("tools.")])
 
-    def test_every_grant_changes_both_harnesses_and_is_a_red_flag(self):
+    def test_every_grant_changes_both_harnesses_and_is_recorded_as_a_fact(self):
         root, frozen = self.prepare(
             [{"id": "c", "persona": "quinn-t-shun"},
              {"id": "x", "persona": "sec-urity", "harness": "codex", "model": "gpt-5.5",
@@ -435,8 +438,10 @@ class GrantTests(unittest.TestCase):
                      "features.apps=false"):
             self.assertNotIn(flag, codex)
         self.assertIn('web_search="live"', codex)
-        flags = read(root / "records/c/r001/receipt.json")["red_flags"]
-        self.assertIn("granted on purpose: web, mcp, settings, instructions, hooks", flags)
+        got = read(root / "records/c/r001/receipt.json")
+        self.assertEqual(got["access"]["grants"], ["web", "mcp", "settings", "instructions",
+                                                   "hooks"])
+        self.assertFalse([w for w in got["warnings"] if "web" in w or "grant" in w])
         self.assertIn("[can search the web]", board.text(root, frozen))
 
     def test_instructions_alone_keeps_the_operator_settings_out(self):
@@ -481,9 +486,11 @@ class GrantTests(unittest.TestCase):
         self.assertEqual(self.box.calls("c", "claude")[0]["env"]["SECRET_FROM_OPERATOR"],
                          "must-not-leak")
         self.assertIsNone(self.box.calls("x", "codex")[0]["env"]["SECRET_FROM_OPERATOR"])
-        flags = read(root / "records/c/r001/receipt.json")["red_flags"]
-        self.assertIn("extra harness arguments: --mcp-config /x/mcp.json", flags)
-        self.assertIn("environment passed through: SECRET_FROM_OPERATOR", flags)
+        access = read(root / "records/c/r001/receipt.json")["access"]
+        self.assertEqual(access["args"], ["--mcp-config", "/x/mcp.json"])
+        self.assertEqual(access["env"], ["SECRET_FROM_OPERATOR"])
+        self.assertIn("args --mcp-config /x/mcp.json; env SECRET_FROM_OPERATOR",
+                      round_.access_text(access))
         self.assertIn("SECRET_FROM_OPERATOR", read(root / "records/c/r001/launch.json")["environment"])
 
     def test_args_cannot_open_a_door_without_its_grant(self):
@@ -585,13 +592,15 @@ class CodexInventoryTests(unittest.TestCase):
         for flag in ("exec", "-m", "--ignore-user-config", "--json"):
             self.assertNotIn(flag, asked["argv"], "only settings travel")
 
-    def test_a_granted_seat_records_what_it_holds_as_a_red_flag(self):
+    def test_a_granted_seat_records_what_it_holds_as_a_fact(self):
         root, _ = self.run_seat(grants=["mcp"], args=["-c", 'mcp_servers.docs.command="docs"'])
         got = read(root / "records/x/r001/receipt.json")
         self.assertEqual(got["status"], "answered", got.get("error"))
         self.assertEqual(got["mcp_servers"], {"codex_apps": 2, "docs": 0},
                          "one server per page: the reader follows the cursor")
-        self.assertIn("MCP servers held: codex_apps (2 tools), docs (0 tools)", got["red_flags"])
+        self.assertIn("MCP servers codex_apps (2 tools), docs (0 tools)",
+                      round_.access_text(got["access"]))
+        self.assertFalse([w for w in got["warnings"] if "MCP" in w])
 
     def test_a_seat_holding_a_server_is_refused_before_its_turn(self):
         """A release that ignored features.apps would hand the seat the account's apps."""

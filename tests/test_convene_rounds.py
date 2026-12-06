@@ -151,7 +151,7 @@ class RoundTests(unittest.TestCase):
         round_.run_round(root, 2)
         text = round_.render_status(round_.status(root))
         self.assertIn("rounds: 2 of 2 published (1-2)", text)
-        self.assertIn("red flags: 2 (marked ! below)", text)
+        self.assertIn("warnings: 2 (marked ! below)", text)
         self.assertIn(f"next: convene board {root.name}", text)
 
     def test_only_the_latest_signal_says_a_run_converged(self):

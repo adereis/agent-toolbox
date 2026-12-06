@@ -45,7 +45,8 @@ convene ask --to 2026-11-15-ask-is-the-retry-loop-in-src-net-py-bounded "And at 
 
 The first line starts one independent native session, here `codex exec`
 on the newest Sol, and prints its answer. After the answer come one
-receipt line, every red flag, and the follow-up command. The second line
+receipt line, what the seat was given beyond the defaults, every warning,
+and the follow-up command. The second line
 is that follow-up. The seat resumes its own session on the same model
 version, so it remembers the question. The seat is closed like every
 seat: no web, no MCP servers, no operator settings or instruction files,
@@ -110,11 +111,13 @@ harnesses you seat: `claude`, `codex` and/or `agy` on `PATH`, logged in. The
 Antigravity (`agy`) is the least confinable seat: it has no tool
 allow-list, no setting-source switch, no context ceiling and nothing that
 relocates its home. An `agy` seat therefore always runs with `tools =
-"write"`. Its declared file/path arguments and network tools are audited
-from the transcript. Path checks apply on every tier, including enforced
-isolation, against the seat's working directory and any declared read-only
-repository. Relative paths and `..` are normalized before checking.
-This checks tool arguments; it is not a trace of filesystem access inside
+"write"`. Its declared file/path arguments and its tools are read back
+from the transcript, and what lies outside the seat's scope becomes a
+warning on its answer, never a failure. A path is in scope when it is
+inside the seat's working directory, the declared read-only repository,
+or the conversation's own directory under `~/.gemini`, where agy spills
+long tool output and image files and reads them back. Relative paths and
+`..` are normalized before checking. This reads tool arguments; it is not a trace of filesystem access inside
 shell commands or through symlinks. Compaction is
 detected rather than prevented (the plan records `compaction = "detected"`),
 and its only tiers are `enforced` (the jail binds a private `~/.gemini`)
@@ -202,7 +205,7 @@ $convene prune --finished            # every finished run's environment at once
 
 `convene status` reads the records and changes nothing. Its header counts
 published rounds against the budget, reports the room's novelty once there
-are two rounds to compare, and counts the red flags marked `!` below it.
+are two rounds to compare, and counts the warnings marked `!` below it.
 Each seat then reports how many of the rounds its phase lets it speak in it
 answered, one line per turn, holding only the fields that turn's receipt
 recorded. The last line names the command to run next. `convene status
@@ -296,7 +299,7 @@ turn the engine asks Codex's own app server, inside the seat's wrapper and
 under its settings, which MCP servers the seat would hold. Without the
 `mcp` grant, any server refuses the turn before a model is called, and so
 does an inventory that cannot be read. With the grant, the servers are
-recorded as a red flag. The protocol is marked experimental in Codex, so a
+recorded in the receipt's `access` and printed on its `gave:` line. The protocol is marked experimental in Codex, so a
 release that changes it stops Codex seats by name rather than letting them
 run unchecked.
 
@@ -372,8 +375,15 @@ native rollout), effort and its evidence, usage, tool calls, compaction
 markers, the isolation attestation, whether the materials were intact after
 the turn, the quota classification when a provider limit stopped the turn,
 for Codex the MCP servers the seat held by its app server's count
-(`mcp_servers`), and a list of red flags. `convene status` prints the flags; the operator
-skill requires them to be repeated to the user verbatim.
+(`mcp_servers`), what the seat was given beyond the defaults (`access`:
+grants, extra arguments, passed environment, a proxied session bus, a
+widened tool set, MCP servers held), and a list of warnings. A warning is
+reserved for what changes how the answer is read: compaction, an advisory
+tier, a seat that used a tool it was not given or reached past its scope,
+materials that changed under it. No behaviour of a seat discards its
+answer; only an unreliable record fails a turn. `convene status` prints
+`access` as a `gave:` line and each warning as a `!` line; the operator
+skill requires the warnings to be repeated to the user verbatim.
 
 `convene export` turns the receipts into the `Assisted-by` trailers for the
 commit that lands the run's work: one per model that answered a turn, named

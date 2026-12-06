@@ -281,35 +281,30 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         if stop.get("detail"):
             detail = "provider quota: " + stop["detail"]
     intact = hashes(work / "materials") == seat["input_hashes"]
-    flags = []
+    warnings = []
     if compacted:
-        flags.append("compaction observed: the seat's context was rewritten mid-turn")
+        warnings.append("compaction observed: the seat's context was rewritten mid-turn")
     if launched.attestation.get("advisory"):
-        flags.append("isolation is advisory (private-home): the OS did not enforce it")
+        warnings.append("isolation is advisory (private-home): the seat could open any absolute "
+                        "path, so its scope rested on it not looking")
     if launched.attestation.get("tier") == "none":
-        flags.append("no isolation: the seat ran in the operator's own harness home")
+        warnings.append("no isolation: the seat ran in the operator's own harness home")
     if seat["visibility"] == "sealed" and not launched.attestation.get("enforced"):
         # Only the jail keeps the run directory out of reach; anywhere else
         # the judge's blindness rests on it not looking.
-        flags.append("judging is advisory: nothing stopped the judge from opening the run "
-                     "directory, where the key sits beside the letters")
-    bus = launched.attestation.get("session_bus")
-    if bus:
-        flags.append("session bus proxied into the jail for " + ", ".join(bus["names"])
-                     + ": the operator's login keyring is readable by the seat")
+        warnings.append("judging is advisory: nothing stopped the judge from opening the run "
+                        "directory, where the key sits beside the letters")
     if not intact:
-        flags.append("the seat's materials changed during the turn")
-    if seat.get("tools_relaxed"):
-        widened = seat["tools_relaxed"]
-        flags.append(f"tools widened from {widened['requested']!r} to {widened['used']!r}: "
-                     + widened["why"])
-    if seat.get("grants"):
-        flags.append("granted on purpose: " + ", ".join(seat["grants"]))
-    if seat.get("args"):
-        flags.append("extra harness arguments: " + " ".join(seat["args"]))
-    if seat.get("env"):
-        flags.append("environment passed through: " + ", ".join(seat["env"]))
-    flags += checked.pop("red_flags", [])
+        warnings.append("the seat's materials changed during the turn")
+    warnings += got.pop("warnings", []) + checked.pop("warnings", [])
+    # What the plan gave the seat beyond the defaults. These are the caller's
+    # choices, recorded as facts; they are not warnings.
+    bus = launched.attestation.get("session_bus")
+    access = {key: value for key, value in (
+        ("grants", seat.get("grants")), ("args", seat.get("args")), ("env", seat.get("env")),
+        ("session_bus", bus["names"] if bus else None),
+        ("mcp_servers", checked.get("mcp_servers")),
+        ("tools_widened", seat.get("tools_relaxed"))) if value}
     write(record / "receipt.json", {
         **got, **checked, "status": status, "exit_code": code, "seconds": seconds,
         "timed_out": timed_out,
@@ -317,7 +312,7 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         "compaction_observed": bool(compacted), "quota_stop": stop["phase"] if stop else None,
         "quota_scope": stop.get("scope") if stop else None,
         "quota_resets_at": stop.get("resets_at") if stop else None,
-        "inputs_intact": intact, "red_flags": flags,
+        "inputs_intact": intact, "warnings": warnings, "access": access,
         **({"model_pinned": pinned} if pinned else {}),
     })
     if compacted:
@@ -620,8 +615,9 @@ def status(root):
             n = int(path.parent.name[1:])
             receipts[n] = {
                 k: got.get(k) for k in ("status", "model", "requested_model", "seconds",
-                                        "tool_calls", "red_flags", "error", "quota_stop",
-                                        "quota_resets_at", "compaction_observed")}
+                                        "tool_calls", "warnings", "access", "error",
+                                        "quota_stop", "quota_resets_at",
+                                        "compaction_observed")}
             receipts[n]["tier"] = (got.get("isolation") or {}).get("tier")
             if n in withheld:
                 # Seconds and tool counts are near-unique per seat: printed
@@ -666,15 +662,15 @@ def status(root):
     # unless its latest signal says so again.
     unphased = len(plan["phases"]) == 1 and not plan["phases"][0].get("seats")
     converged = unphased and bool(signals) and signals[-1]["converged"]
-    flags = sum(len(got.get("red_flags") or [])
-                for one in seats.values() for got in one["receipts"].values())
+    warned = sum(len(got.get("warnings") or [])
+                 for one in seats.values() for got in one["receipts"].values())
     gone = runs.environment_gone(root, plan)
     return {"run": str(root), "name": plan["name"], "title": plan["title"], "kind": plan["kind"],
             "environment": {"path": str(runs.environment(root, plan)), "gone": gone},
             "sealed": seal.sealed_rounds(root), "withheld": withheld,
             "rounds": budget, "declared_rounds": plan["rounds"],
             "phases": plan["phases"], "published_rounds": published, "held": still_held,
-            "convergence": signals, "converged": converged, "red_flags": flags,
+            "convergence": signals, "converged": converged, "warnings": warned,
             "chair": {"delivered": [r for r in spoken if r in published],
                       "queued": [r for r in spoken if r not in published]},
             "seats": seats, "last_events": rows[-8:],
@@ -771,8 +767,8 @@ def render_status(data):
         fired = next((f"  (converged at round {s['round']} on {s['reason']})"
                       for s in data["convergence"] if s["converged"]), "")
         lines.append(f"  novelty: {measured}{fired}")
-    if data["red_flags"]:
-        lines.append(f"  red flags: {data['red_flags']} (marked ! below)")
+    if data["warnings"]:
+        lines.append(f"  warnings: {data['warnings']} (marked ! below)")
     if data["held"]:
         waiting = data["held"][0].get("waiting_on", [])
         number = data["held"][0].get("round")
@@ -794,10 +790,32 @@ def render_status(data):
             lines.append(_turn_line(n, got))
             if got.get("error"):
                 lines.append(f"      error: {got['error'][:200]}")
-            for flag in got.get("red_flags") or []:
-                lines.append(f"      ! {flag}")
+            if got.get("access"):
+                lines.append(f"      gave: {access_text(got['access'])}")
+            for warning in got.get("warnings") or []:
+                lines.append(f"      ! {warning}")
     lines.append(f"next: {data['next']}")
     return "\n".join(lines)
+
+
+def access_text(access):
+    """The caller's choices beyond the defaults, as one line of facts."""
+    parts = []
+    if access.get("grants"):
+        parts.append(", ".join(access["grants"]))
+    if access.get("args"):
+        parts.append("args " + " ".join(access["args"]))
+    if access.get("env"):
+        parts.append("env " + ", ".join(access["env"]))
+    if access.get("mcp_servers"):
+        parts.append("MCP servers " + ", ".join(f"{name} ({count} tools)" for name, count
+                                                in sorted(access["mcp_servers"].items())))
+    if access.get("session_bus"):
+        parts.append("session bus for " + ", ".join(access["session_bus"]))
+    if access.get("tools_widened"):
+        widened = access["tools_widened"]
+        parts.append(f"tools {widened['used']} for {widened['requested']} ({widened['why']})")
+    return "; ".join(parts)
 
 
 def usage(root):

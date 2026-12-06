@@ -129,9 +129,9 @@ lets `systemd --user` start a process outside any sandbox, which is a full
 escape for a seat with a shell. A harness that must reach a bus name
 declares it in `bus_names`; the jail runs `xdg-dbus-proxy` filtered to
 those names, binds only the proxy's socket, ties the proxy's lifetime to
-the jail through `--sync-fd`, and the receipt reports the opened door as a
-red flag. Without the proxy the enforced tier is unavailable to that
-harness rather than quietly less enforced.
+the jail through `--sync-fd`, and the receipt records the proxied names
+as a fact of the launch. Without the proxy the enforced tier is
+unavailable to that harness rather than quietly less enforced.
 
 The jail's invariants, each asserted by the test of the same label in
 `tests/test_convene_isolation.py` (`JailInvariantTests`):
@@ -148,20 +148,25 @@ The jail's invariants, each asserted by the test of the same label in
   namespaces, dies with its parent, and gets bwrap's minimal `/dev`,
   never the host's.
 - **J5 receipt.** The receipt names the root, the namespaces and any
-  proxied bus this launch used, and a proxied bus is a red flag.
+  proxied bus this launch used.
 - **J6 refusal.** A jail that cannot be built as specified is refused by
   name (a missing required tree, a missing proxy), never built weaker.
 
 quirework's `providers/blind.py` is the same jail. A change to one of
 these invariants belongs in both, even while the code stays duplicated.
 
-Seats are closed by default and opened only on purpose. A new capability
-(a tool, a server, a setting source) is a named grant in
-`harnesses.GRANTS`, mapped per harness, accepted by that harness's receipt
-checks and reported as a red flag; it is never enabled by default and
-never enabled silently to make a run pass. Raw arguments and environment
-pass-through exist for what has no name yet, and they too appear in the
-receipt.
+Seats are trusted as much as the operator's own session. Isolation exists
+for two reasons only: to keep an opinion independent of the caller's
+hypotheses, and to keep a seat focused on its scope. It is not a defence
+against the seat. So a turn fails only when its record is unreliable (the
+wrong model served, no unique session or transcript, no completed result,
+an empty answer, a resume that landed elsewhere, or delegation to a model
+the receipt cannot name). Whatever else a seat did, such as using a tool
+it was not given or reaching past its scope, is a warning on an answer
+that is kept. A refusal before the turn, which costs no model call, may
+stay. A receipt's warnings are reserved for what changes how its answer
+is read; what the caller chose to give the seat is recorded under
+`access` as a fact and printed as a `gave:` line, never as a warning.
 
 Codex turns tools on by default between releases, and some arrive with the
 account rather than from any file. Every Codex seat, whatever its tool

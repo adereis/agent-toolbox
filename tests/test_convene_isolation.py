@@ -312,7 +312,7 @@ class RealJailJudgeTests(unittest.TestCase):
         self.assertIn("SEALED=A,B", answer, answer)
         self.assertIn("PROBE=absent", answer, "the run directory, key included, is out of reach")
         self.assertIn(f"{self.box.home}/workspace/sealed", got["isolation"]["read_only_in_workspace"])
-        self.assertFalse([f for f in got["red_flags"] if f.startswith("judging is advisory")])
+        self.assertFalse([f for f in got["warnings"] if f.startswith("judging is advisory")])
         self.assertEqual((root / "sealed/r001/judgment.md").read_text().strip(), answer.strip())
         round_.prune(root)
 
@@ -572,7 +572,7 @@ class JailInvariantTests(unittest.TestCase):
         self.assertIn("/usr", got["root_read_only"])
         self.assertEqual(got["namespaces"], ["pid", "ipc", "uts", "cgroup"])
         self.assertIsNone(got["session_bus"])
-        # Through a real launch, so the red flag is checked where it is made.
+        # Through a real launch, so the receipt is checked where it is made.
         (self.box.home / ".gemini").mkdir(exist_ok=True)
         (self.box.home / ".gemini/oauth_creds.json").write_text("{}")
         with patch.object(bwrap.sys, "platform", "linux"):
@@ -585,8 +585,9 @@ class JailInvariantTests(unittest.TestCase):
         got = read(root / "records/g/r001/receipt.json")
         self.assertEqual(got["isolation"]["session_bus"]["names"],
                          ["org.freedesktop.secrets"])
-        self.assertTrue(any("session bus proxied" in f for f in got["red_flags"]),
-                        got["red_flags"])
+        self.assertEqual(got["access"]["session_bus"], ["org.freedesktop.secrets"],
+                         "the proxied bus is recorded as a fact of the launch")
+        self.assertFalse([w for w in got["warnings"] if "session bus" in w])
 
     def test_j6(self):
         bare = self.box.root / "bare"

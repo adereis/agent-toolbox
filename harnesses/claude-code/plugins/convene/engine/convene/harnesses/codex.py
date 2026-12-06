@@ -12,8 +12,9 @@ import threading
 from pathlib import Path
 
 from convene import quota
-from convene.harnesses import (Capabilities, Harness, families, granted, guard_text,
-                               is_family, may_search, newest_in_family)
+from convene.harnesses import (NETWORK_COMMAND, Capabilities, Harness, closed_tools_used,
+                               families, granted, guard_text, is_family, may_search,
+                               newest_in_family)
 from convene.storage import read, rows
 
 FALLBACK = "Falling back from WebSockets to HTTPS transport."
@@ -344,7 +345,7 @@ class Codex(Harness):
         called and without the model's word. Without the `mcp` grant, any
         server refuses the launch, and so does an inventory that cannot be
         read, because then nothing shows the seat holds none. With the grant
-        the inventory is recorded, and what it lists is a red flag.
+        the inventory is recorded as a fact, and an unreadable one is a warning.
 
         The app server cannot ignore the user config the way the seat does,
         and a config enables plugins that bring servers of their own. Where
@@ -367,8 +368,7 @@ class Codex(Harness):
         out = {"mcp_servers": servers}
         held = ", ".join(f"{name} ({count} tools)" for name, count in sorted((servers or {}).items()))
         if granted(seat, "mcp"):
-            out["red_flags"] = ([f"MCP inventory unread: {why}"] if servers is None
-                                else [f"MCP servers held: {held}"] if servers else [])
+            out["warnings"] = [f"MCP inventory unread: {why}"] if servers is None else []
             return out
         if servers is None:
             raise RuntimeError(
@@ -425,29 +425,30 @@ class Codex(Harness):
             served = sorted({(c.get("model"), c.get("effort")) for c in contexts})
             raise RuntimeError(f"Codex served {served}, requested "
                                f"({seat['model']}, {seat['effort']})")
+        warnings = []
         expected = self.sandbox(seat["tools"])
-        if any((c.get("sandbox_policy") or {}).get("type") != expected for c in contexts):
-            raise RuntimeError("Codex served sandbox policy differs from the declared tools")
+        served_policies = sorted({str((c.get("sandbox_policy") or {}).get("type"))
+                                  for c in contexts})
+        if served_policies != [expected]:
+            warnings.append(f"Codex served sandbox {', '.join(served_policies)}, "
+                            f"not the {expected} the tools set declares")
         native_calls = [r["payload"] for r in native
                         if r.get("type") == "response_item"
                         and str(r.get("payload", {}).get("type", "")).endswith("_call")]
-        if seat["tools"] == "none" and (calls or native_calls):
-            raise RuntimeError("tool use violates the declared no-tools policy")
+        used = []
         for call in calls:
             kind = call.get("type", "")
-            if kind == "mcp_tool_call" and not granted(seat, "mcp"):
-                raise RuntimeError("an MCP tool reached the seat")
-            if kind == "image_generation_call" and not granted(seat, "images"):
-                raise RuntimeError("image generation violates the declared policy")
-            if not may_search(seat):
-                if kind == "web_search":
-                    raise RuntimeError("web search violates the declared policy")
-                if re.search(r"https?://|\b(curl|wget)\b", str(call.get("command", ""))):
-                    raise RuntimeError("network use in a shell command violates the declared policy")
+            used.append(("mcp" if kind == "mcp_tool_call" else
+                         "images" if kind == "image_generation_call" else
+                         "web" if kind == "web_search"
+                         or NETWORK_COMMAND.search(str(call.get("command", ""))) else
+                         "tool", kind))
+        used += [("tool", str(c.get("type"))) for c in native_calls if not calls]
+        warnings += closed_tools_used(seat, used)
         if not answer.strip():
             raise RuntimeError("empty completed answer")
         return {
-            "session_id": sid, "model": contexts[-1]["model"],
+            "session_id": sid, "warnings": warnings, "model": contexts[-1]["model"],
             "requested_model": seat["model"], "model_evidence": "native turn context",
             "effort": seat["effort"], "effort_evidence": "native turn context",
             "usage": usage, "tool_calls": len(calls),

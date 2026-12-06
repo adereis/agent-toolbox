@@ -20,7 +20,7 @@ A seat that calls sound what another calls broken is the most useful
 line on the board: read both arguments and decide, or say you cannot.
 
 **Weigh the receipts.** `convene status NAME` shows, per seat, the
-served model, the tool call count and every red flag. A post from a
+served model, the tool call count and every warning. A post from a
 seat that compacted, or that ran without isolation, is not discarded,
 but it is weighed with that known.
 

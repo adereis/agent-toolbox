@@ -70,4 +70,5 @@ records/<seat>/rNNN/attempts/NN/       a quota-stopped attempt, archived whole
 attestation and the names (never the values) of the environment
 variables the seat received. `receipt.json` records what actually ran:
 session id, served model against the requested one, usage, tool calls,
-compaction markers, quota classification and red flags.
+compaction markers, quota classification, `access` (what the seat was
+given beyond the defaults) and warnings.

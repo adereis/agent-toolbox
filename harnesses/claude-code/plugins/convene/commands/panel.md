@@ -55,4 +55,4 @@ Then:
 6. `convene export NAME DIR` into a directory the user names (default:
    a sibling of the plan file), write `synthesis.md` there, and report
    the receipts: served model per seat, isolation tier, tool calls, and
-   every red flag verbatim. Never soften a red flag.
+   every warning verbatim. Never soften a warning.

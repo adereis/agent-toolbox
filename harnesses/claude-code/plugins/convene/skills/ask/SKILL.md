@@ -111,13 +111,15 @@ writing `outbox/<filename>`.
 ## Reading the result
 
 The output is the answer, then one line starting `---` with the run name,
-the served model, the isolation tier and the tool count. Then come
-`!` red flags, then a `next:` line.
+the served model, the isolation tier and the tool count. A `gave:` line
+follows when the seat was given more than the defaults. Then come the
+warnings, each a `!` line, then a `next:` line.
 
 The exit status says how the turn ended:
 - **0, answered.** Report the answer as the seat's, attributed to the
   served model, for example "Codex (gpt-6.1-sol) says: …". Repeat every
-  red flag verbatim. Treat the answer as you would a subagent's report:
+  warning verbatim. A warning never discards an answer: it says what to
+  read it with, such as a seat that reached past its scope. Treat the answer as you would a subagent's report:
   check a claim against the code before acting on it.
 - **3, held by a provider quota.** Tell the user which seat stopped and
   when the window resets. Retrying spends the user's quota, so run

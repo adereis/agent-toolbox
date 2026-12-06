@@ -58,7 +58,7 @@ Then:
    and say so.
 6. `convene unseal NAME` prints who judged and the key. Report the
    judgment first, as written, then who judged, then the key, then the
-   receipts and every red flag verbatim. A view of your own after a
+   receipts and every warning verbatim. A view of your own after a
    judge's goes last, labeled as written with the key in hand. With a
    synthesizer seat, the synthesis is its post on the board; read it after
    the judgment, never before.

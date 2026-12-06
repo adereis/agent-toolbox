@@ -7,7 +7,7 @@ message as that round's chair note, raises the budget by one and plays
 it, so the seat resumes its own native session the way a subagent takes
 a follow-up. Everything else a run guarantees holds unchanged: the
 frozen plan, the isolation tier, the served model pinned across turns,
-the receipts and their red flags.
+the receipts and their warnings.
 """
 
 from __future__ import annotations
@@ -180,12 +180,13 @@ def result(root, n=None, *, out=None):
             "answer": answer, "output": output, "served": got.get("model"),
             "seconds": got.get("seconds"), "tool_calls": got.get("tool_calls"),
             "tier": (got.get("isolation") or {}).get("tier"),
-            "red_flags": got.get("red_flags") or [], "error": got.get("error"),
+            "warnings": got.get("warnings") or [], "access": got.get("access") or {},
+            "error": got.get("error"),
             "quota_resets_at": got.get("quota_resets_at"), "next": data["next"]}
 
 
 def render(data):
-    """The answer first, then one receipt line, the red flags and the next step."""
+    """The answer first, then the receipt, the warnings and the next step."""
     lines = []
     if data["answer"]:
         lines.append(data["answer"].rstrip())
@@ -213,7 +214,9 @@ def render(data):
     if output and not output.get("saved") and data["status"] == "answered":
         lines.append(f"! {output['filename']} NOT MADE: the seat answered without writing "
                      f"outbox/{output['filename']}")
-    lines += [f"! {flag}" for flag in data["red_flags"]]
+    if data["access"]:
+        lines.append("gave: " + round_.access_text(data["access"]))
+    lines += [f"! {warning}" for warning in data["warnings"]]
     lines.append(f"next: {data['next']}")
     return "\n".join(lines)
 

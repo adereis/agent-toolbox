@@ -20,7 +20,7 @@ that writes the brief, reads the board and synthesizes.
 That convenes a security reviewer on Codex and a skeptic on Claude over the
 last three commits, each in its own process with no MCP servers, no project
 instruction files and no operator memory, then reports the findings with the
-served model, the isolation tier and every red flag per seat. Seats run on
+served model, the isolation tier and every warning per seat. Seats run on
 Claude Code, Codex or Antigravity, and the operator can be Claude Code or
 Codex. On Linux with
 bubblewrap the seats are jailed at the OS level; elsewhere they get a private

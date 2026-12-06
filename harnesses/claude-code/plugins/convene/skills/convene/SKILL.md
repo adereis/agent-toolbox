@@ -96,7 +96,7 @@ operator may be any of them.
    credits no seat as `Co-authored-by` or `Reviewed-by`.
 9. **Report.** Report to the user:
    the synthesis, then the receipts (served model per seat, isolation
-   tier, tool calls, usage) and every red flag verbatim. Offer
+   tier, tool calls, usage) and every warning verbatim. Offer
    `convene prune NAME` once the export is in hand: it removes the run's
    environment (seat workspaces, repositories and private homes) and keeps
    every record. It refuses an unfinished run; report the refusal rather
@@ -128,7 +128,12 @@ judge as the author only while its words are unchanged. Report its
 judgment, then who judged, then the key. If the judge was absent, the
 judgment falls to you, and `unseal` records you as its author.
 
-## Red flags you must repeat, never soften
+## Warnings you must repeat, never soften
+
+Seats are trusted. A warning (a `!` line) never means a seat misbehaved;
+it says something that changes how its answer is read. What the plan gave
+a seat beyond the defaults is a `gave:` line of facts, not a warning;
+name it beside the seat's findings when it matters to them.
 
 - `compaction observed`: a seat's context was rewritten mid-turn; its
   post may have lost the early material.
@@ -137,11 +142,17 @@ judgment falls to you, and `unseal` records you as its author.
 - `judging is advisory`: the judge ran outside the jail, where nothing
   kept it from the run directory and the key in it.
 - `no isolation`: the seat ran in the operator's own harness home.
-- `granted on purpose: …`, `extra harness arguments: …`, `environment
-  passed through: …`: a door the plan opened; name it beside the seat's
-  findings.
-- `MCP servers held: …`: what a Codex seat with the `mcp` grant held, by
-  Codex's own count, the account's connected apps among them.
+- `used MCP tools it was not given`, `searched or fetched from the web
+  after web was closed`, `generated images without …`, `used tools under
+  tools = "none"`: the seat used something the plan left closed. Its
+  answer stands; an answer meant to be independent of the web or of a
+  server may not be.
+- `reached outside its scope`: an agy seat named paths beyond its
+  workspace and repository. Under the enforced tier the jail hid them.
+- `context drift: …`: the seat loaded settings or servers it was not
+  given, so it may carry more than its brief.
+- `MCP inventory unread`: a Codex seat with the `mcp` grant whose
+  servers could not be listed.
 - a Codex seat `stopped:` before its turn because Codex's app server listed
   MCP servers, or could not list them: no model was called. Report it as
   written. Do not grant `mcp` to make the seat run.

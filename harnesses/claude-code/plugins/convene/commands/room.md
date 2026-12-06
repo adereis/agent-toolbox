@@ -52,7 +52,7 @@ Then:
    on, the disagreements and your ruling, and the patch's state after
    the revision.
 6. `convene export NAME DIR`, write `synthesis.md` there, report the
-   receipts and every red flag verbatim, and offer `convene prune NAME`
+   receipts and every warning verbatim, and offer `convene prune NAME`
    to remove the run's environment (seat workspaces, repositories and
    private homes) once the user has
    what they need. The patch stays in the export.

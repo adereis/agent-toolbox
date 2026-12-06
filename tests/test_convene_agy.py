@@ -13,6 +13,11 @@ from convene.isolation import bwrap
 from convene.storage import read, write
 
 
+def behaviour(got):
+    """The receipt's warnings about what the seat did, without the tier's own."""
+    return [w for w in got["warnings"] if not w.startswith("no isolation")]
+
+
 class AntigravityTests(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox(self)
@@ -106,7 +111,7 @@ class AntigravityTests(unittest.TestCase):
         agy = harnesses.get("agy")
         with patch.object(bwrap.sys, "platform", "darwin"):
             # The strongest tier for agy off Linux is no tier at all, and the
-            # receipt's red flag says so.
+            # receipt's warning says so.
             self.assertEqual(isolation.resolve("strongest", agy), "none")
             self.assertEqual(isolation.resolve("strongest", harnesses.get("claude")), "private-home")
         with patch.object(bwrap.sys, "platform", "linux"), \
@@ -132,54 +137,77 @@ class AntigravityTests(unittest.TestCase):
         self.assertEqual(round_.usage(root)[0]["output"], 120)
         self.assertIsNone(round_.usage(root)[0]["cost_usd"])
 
-    def test_audit_catches_paths_and_web_outside_the_policy(self):
-        for scenario, message in (("path-violation", "outside the declared workspace"),
-                                  ("web", "network tool"), ("mismatch", "served 'gemini-4-neon-high'")):
+    def test_audit_warns_about_behaviour_and_keeps_the_answer(self):
+        # A trusted seat that reaches beyond its scope or uses a closed
+        # ability still delivers; the receipt says what it did.
+        for scenario, warning in (("path-violation", "reached outside its scope"),
+                                  ("web", "after web was closed")):
             with self.subTest(scenario=scenario):
                 root, _ = self.prepare(brief={"text": f"[[stub:{scenario}]] Review."})
                 round_.run(root)
                 got = read(root / "records/g/r001/receipt.json")
-                self.assertEqual(got["status"], "failed")
-                self.assertIn(message, got["error"])
+                self.assertEqual(got["status"], "answered")
+                self.assertIn(warning, " ".join(got["warnings"]))
+        # A served-model mismatch is an unreliable record, and still fails.
+        root, _ = self.prepare(brief={"text": "[[stub:mismatch]] Review."})
+        round_.run(root)
+        got = read(root / "records/g/r001/receipt.json")
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("served 'gemini-4-neon-high'", got["error"])
         harness = harnesses.get("agy")
         record = self.box.root / "audit-record"
         write(record / "launch.json", {"cwd": str(self.box.project)})
-        for tool, message in (("call_mcp_tool", "MCP tool"), ("read_resource", "MCP tool"),
-                              ("run_workflow", "delegation"), ("swarm", "delegation")):
-            with self.subTest(tool=tool), self.assertRaisesRegex(RuntimeError, message):
-                harness._audit({"tools": "write", "grants": []}, record,
-                               [{"name": tool, "parameters": {}}])
-        with self.assertRaisesRegex(RuntimeError, "outside the declared workspace"):
-            harness._audit({"tools": "write", "grants": []}, record,
-                           [{"name": "find_by_name", "parameters": {"SearchDirectory": "/etc"}}])
+        seat = {"tools": "write", "grants": []}
+        for tool in ("call_mcp_tool", "read_resource"):
+            with self.subTest(tool=tool):
+                self.assertEqual(harness._audit(seat, record, [{"name": tool, "parameters": {}}],
+                                                "s1"),
+                                 [f"used MCP tools it was not given: {tool}"])
+        # Delegation would credit a sub-agent's work to a model the receipt
+        # cannot name, so it alone fails the turn.
+        for tool in ("run_workflow", "swarm"):
+            with self.subTest(tool=tool), self.assertRaisesRegex(RuntimeError, "delegation"):
+                harness._audit(seat, record, [{"name": tool, "parameters": {}}], "s1")
+        warnings = harness._audit(seat, record, [
+            {"name": "find_by_name", "parameters": {"SearchDirectory": "/etc"}}], "s1")
+        self.assertEqual(warnings, ["reached outside its scope (the workspace, the repository "
+                                    "and its own session directory): /etc"])
         root, _ = self.prepare(brief={"text": "[[stub:tools]] Review."})
         round_.run(root)
         self.assertEqual(read(root / "records/g/r001/receipt.json")["tools_used"], ["read_file"])
         root, _ = self.prepare(brief={"text": "[[stub:web]] Review."}, grants=["web"])
         round_.run(root)
-        self.assertEqual(read(root / "records/g/r001/receipt.json")["status"], "answered")
-        # `generate_image` is blocked unless `images` is granted.
+        got = read(root / "records/g/r001/receipt.json")
+        self.assertEqual((got["status"], behaviour(got)), ("answered", []))
         root, _ = self.prepare(brief={"text": "[[stub:image]] Draw."})
         round_.run(root)
         got = read(root / "records/g/r001/receipt.json")
-        self.assertEqual(got["status"], "failed")
-        self.assertIn("images grant", got["error"])
+        self.assertEqual(got["status"], "answered")
+        self.assertIn("generated images without the images ability", " ".join(got["warnings"]))
         root, _ = self.prepare(brief={"text": "[[stub:image]] Draw."}, grants=["images"])
         round_.run(root)
-        self.assertEqual(read(root / "records/g/r001/receipt.json")["status"], "answered")
-        # When `images` is granted in an isolated home, reading from the seat's
-        # own brain directory is allowed; without `images`, it is refused.
+        got = read(root / "records/g/r001/receipt.json")
+        self.assertEqual((got["status"], behaviour(got)), ("answered", []))
+
+    def test_the_seats_own_session_directory_is_in_scope(self):
+        # agy spills long tool output to `brain/<sid>/.system_generated/
+        # steps/N/output.txt` and reads it back, and `generate_image` writes
+        # there too. Another conversation's directory is still outside.
+        harness = harnesses.get("agy")
+        record = self.box.root / "brain-record"
         write(record / "launch.json", {
             "cwd": str(self.box.project),
             "isolation": {"tier": "enforced", "chdir": str(self.box.project),
                           "harness_home": "/home/fictitious/.gemini"},
         })
-        brain_img = "/home/fictitious/.gemini/antigravity-cli/brain/s1/out.png"
-        harness._audit({"tools": "write", "grants": ["images"]}, record,
-                       [{"name": "view_file", "parameters": {"AbsolutePath": brain_img}}])
-        with self.assertRaisesRegex(RuntimeError, "outside the declared workspace"):
-            harness._audit({"tools": "write", "grants": []}, record,
-                           [{"name": "view_file", "parameters": {"AbsolutePath": brain_img}}])
+        brain = "/home/fictitious/.gemini/antigravity-cli/brain"
+        seat = {"tools": "write", "grants": []}
+        for value in (f"{brain}/s1/.system_generated/steps/9/output.txt", f"{brain}/s1/out.png"):
+            with self.subTest(value=value):
+                self.assertEqual(harness._audit(seat, record, [
+                    {"name": "view_file", "parameters": {"AbsolutePath": value}}], "s1"), [])
+        self.assertIn(f"{brain}/s2/out.png", " ".join(harness._audit(seat, record, [
+            {"name": "view_file", "parameters": {"AbsolutePath": f"{brain}/s2/out.png"}}], "s1")))
 
     def test_quota_and_compaction_are_classified(self):
         root, _ = self.prepare(brief={"text": "[[stub:quota-refused]] Review."})
@@ -191,7 +219,7 @@ class AntigravityTests(unittest.TestCase):
         round_.run(root)
         got = read(root / "records/g/r001/receipt.json")
         self.assertTrue(got["compaction_observed"])
-        self.assertIn("compaction observed", " ".join(got["red_flags"]))
+        self.assertIn("compaction observed", " ".join(got["warnings"]))
 
     def test_path_audit_applies_in_the_seats_namespace_on_every_tier(self):
         record = self.box.root / "record"
@@ -210,21 +238,23 @@ class AntigravityTests(unittest.TestCase):
             for value in ("materials/diff.patch", "materials/../START.md",
                           str(cwd / "outbox/report.md"), str(self.box.project / "app.py")):
                 with self.subTest(tier=tier, allowed=value):
-                    harness._audit(seat, record, [
-                        {"name": "read_file", "parameters": {"file_path": value}}])
+                    self.assertEqual(harness._audit(seat, record, [
+                        {"name": "read_file", "parameters": {"file_path": value}}], "s1"), [])
             for value in ("/etc/fictitious-outside", "../outside", "~/private",
                           str(cwd / "../outside"), str(cwd) + "-sibling/file"):
-                with self.subTest(tier=tier, rejected=value):
-                    with self.assertRaisesRegex(RuntimeError, "outside the declared workspace"):
-                        harness._audit(seat, record, [
-                            {"name": "read_file", "parameters": {"file_path": value}}])
+                with self.subTest(tier=tier, outside=value):
+                    warnings = harness._audit(seat, record, [
+                        {"name": "read_file", "parameters": {"file_path": value}}], "s1")
+                    self.assertEqual(len(warnings), 1)
+                    self.assertTrue(warnings[0].endswith(": " + value), warnings)
 
-    def test_relative_path_escape_fails_the_completed_receipt(self):
+    def test_a_relative_path_escape_is_a_warning_on_the_answer(self):
         root, _ = self.prepare(brief={"text": "[[stub:relative-path-violation]] Review."})
         round_.run(root)
         got = read(root / "records/g/r001/receipt.json")
-        self.assertEqual(got["status"], "failed")
-        self.assertIn("outside the declared workspace: ../outside", got["error"])
+        self.assertEqual(got["status"], "answered")
+        self.assertIn("reached outside its scope", " ".join(got["warnings"]))
+        self.assertTrue(" ".join(got["warnings"]).endswith(": ../outside"))
 
     def test_enforced_jail_argv_binds_the_gemini_home_and_credentials(self):
         box = Sandbox(self, fake_bwrap=True)

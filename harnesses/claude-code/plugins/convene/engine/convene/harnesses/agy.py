@@ -18,8 +18,8 @@ import subprocess
 from pathlib import Path
 
 from convene import quota
-from convene.harnesses import (Capabilities, Harness, _tokens, families, granted, guard_text,
-                               is_family, newest_in_family)
+from convene.harnesses import (Capabilities, Harness, _tokens, closed_tools_used, families,
+                               guard_text, is_family, newest_in_family)
 from convene.storage import read, rows
 
 TRANSCRIPT = "antigravity-cli/brain/{sid}/.system_generated/logs/transcript_full.jsonl"
@@ -205,7 +205,7 @@ class Antigravity(Harness):
             if step.get("step_type") == "tool" and step.get("state") == "ACTIVE":
                 calls.append({"name": step.get("tool_name") or "",
                               "parameters": (step.get("tool_info") or {}).get("parameters") or {}})
-        self._audit(seat, record, calls)
+        warnings = self._audit(seat, record, calls, sid)
         if not answer.strip():
             raise RuntimeError("empty completed answer")
         return {
@@ -215,32 +215,39 @@ class Antigravity(Harness):
             "tools_used": sorted({c["name"] for c in calls}),
             "native_transcripts": [str(paths[0])], "answer": answer,
             "filesystem": "audited from the transcript; agy has no tool allow-list",
+            "warnings": warnings,
         }
 
-    def _audit(self, seat, record, calls):
-        """What a flag cannot enforce here, the transcript is checked for."""
+    def _audit(self, seat, record, calls, session_id):
+        """Warnings for what agy's flags cannot close; delegation fails the turn.
+
+        agy has no tool allow-list, so its transcript is read instead. A
+        seat is trusted: a closed tool it used, or a path it reached beyond
+        its scope, is reported for the reader of its answer and never
+        discards that answer. A delegation does, because a sub-agent's work
+        would be credited to a model the receipt cannot name.
+        """
         launch = read(record / "launch.json") if (record / "launch.json").exists() else {}
         attestation = launch.get("isolation") or {}
         cwd = attestation.get("chdir") or launch.get("cwd")
         allowed = [Path(os.path.normpath(p)) for p in
                    (cwd, attestation.get("repository_read_only")) if p]
-        # `generate_image` writes into the seat's own brain directory inside
-        # its private home before the seat copies it to `outbox/`; allow
-        # reading from that isolated brain dir when `images` is granted.
-        if (granted(seat, "images") and attestation.get("tier") != "none"
-                and attestation.get("harness_home")):
+        # agy keeps each conversation's working files in its own session
+        # directory: long tool output is spilled to `steps/N/output.txt` and
+        # read back, and `generate_image` writes there before the seat
+        # copies the image to `outbox/`. That directory is the seat's own.
+        if attestation.get("harness_home") and session_id:
             allowed.append(Path(os.path.normpath(attestation["harness_home"]))
-                           / "antigravity-cli" / "brain")
+                           / "antigravity-cli" / "brain" / session_id)
+        used, outside = [], []
         for call in calls:
             name = call["name"]
             if FORBIDDEN_DELEGATION.search(name):
-                raise RuntimeError(f"delegation or messaging tool reached the seat: {name}")
-            if FORBIDDEN_MCP.search(name) and not granted(seat, "mcp"):
-                raise RuntimeError(f"an MCP tool reached the seat: {name}")
-            if FORBIDDEN_IMAGES.search(name) and not granted(seat, "images"):
-                raise RuntimeError(f"image generation tool reached the seat without the images grant: {name}")
-            if FORBIDDEN_WEB.search(name) and not (granted(seat, "web") or seat["tools"] == "research"):
-                raise RuntimeError(f"network tool use violates the declared policy: {name}")
+                raise RuntimeError(f"delegation or messaging tool reached the seat: {name}; its "
+                                   "work would be credited to a model the receipt cannot name")
+            used.append(("mcp" if FORBIDDEN_MCP.search(name) else
+                         "images" if FORBIDDEN_IMAGES.search(name) else
+                         "web" if FORBIDDEN_WEB.search(name) else "tool", name))
             params = call["parameters"] if isinstance(call["parameters"], dict) else {}
             for key, value in params.items():
                 if isinstance(value, str) and (
@@ -249,15 +256,21 @@ class Antigravity(Harness):
                     path = Path(value).expanduser()
                     if not path.is_absolute():
                         if not cwd:
-                            raise RuntimeError("agy path audit has no declared working directory")
+                            outside.append(value)
+                            continue
                         path = Path(cwd) / path
-                    # The jail also exposes runtime paths such as /etc; its
-                    # presence does not make every filesystem call in scope.
                     # Normalize lexically in the seat's namespace, not via
                     # resolve() in the operator's different mount namespace.
                     path = Path(os.path.normpath(path))
                     if not any(path == root or root in path.parents for root in allowed):
-                        raise RuntimeError(f"agy reached a path outside the declared workspace: {value}")
+                        outside.append(value)
+        warnings = closed_tools_used(seat, used)
+        if outside:
+            unique = list(dict.fromkeys(outside))
+            shown = ", ".join(unique[:5]) + (f" (+{len(unique) - 5} more)" if len(unique) > 5 else "")
+            warnings.append("reached outside its scope (the workspace, the repository and its "
+                            f"own session directory): {shown}")
+        return warnings
 
     def usage_totals(self, usage):
         if not isinstance(usage, dict) or not usage:

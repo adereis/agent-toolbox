@@ -7,7 +7,7 @@ disable-model-invocation: true
 Run `${CLAUDE_PLUGIN_ROOT}/bin/convene status $ARGUMENTS` and report it.
 With no argument it shows the latest run for this project. A held round
 is a provider quota stop, not a failure: name the seat and the reset time.
-Repeat every red flag verbatim.
+Repeat every warning (a `!` line) verbatim.
 
 The last line of the output names the command to run next; pass it on
 rather than working one out. Do not run it without being asked: `run`,

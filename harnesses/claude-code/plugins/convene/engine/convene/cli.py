@@ -65,7 +65,7 @@ type next. A worked example:
     environment: /home/you/.cache/agent-toolbox/convene/<key>/<run>
     rounds: 2 of 4 published (1-2)      two rounds are on the board
     novelty: r001 100%, r002 41%        how much round 2 added to round 1
-    red flags: 1 (marked ! below)       count of the ! lines further down
+    warnings: 1 (marked ! below)        count of the ! lines further down
     HELD: round 3 waiting on skeptic (provider quota; resets 14:20Z)
   - skeptic (Quinn T. Shun): answered 1 of 2 rounds, r002 quota
       codex/gpt-5.6-terra (from terra) effort=high tools=read ...
@@ -82,10 +82,13 @@ A seat's counts run over the rounds its phase lets it speak in; a seat
 that only listens in a round owes no turn there. A turn prints only the
 fields its receipt holds, so a failed turn is short and says why.
 
-A red flag is a fact about how the turn ran, never a judgment of what the
-seat wrote: no isolation, an advisory tier, a door opened by a grant, a
-context compacted mid-turn, materials changed under the seat. Repeat them
-verbatim when reporting; none of them invalidates a post by itself.
+A warning is a fact about how the turn ran that changes how its answer is
+read, never a judgment of what the seat wrote: no isolation, an advisory
+tier, a context compacted mid-turn, a tool the seat was not given, a path
+past its scope, materials changed under the seat. Repeat them verbatim
+when reporting; none of them discards a post. What the plan gave a seat
+beyond the defaults (grants, extra arguments, passed environment, a
+proxied session bus) is printed as a `gave:` line, not as a warning.
 
 In a blind run every duration and tool count is withheld until `convene
 unseal`, because those numbers are near-unique per seat and would be the
@@ -116,7 +119,7 @@ image generation, no operator settings or instruction files. From a git
 checkout it reads the repository read-only (--no-repo withholds it);
 elsewhere it gets none. The answer comes first, then any saved output
 path, one receipt line (served model, isolation tier, tool calls), every
-red flag, and the command that follows up.
+warning, and the command that follows up.
 
 --to sends the next message to an earlier ask: the seat resumes its own
 native session, so it remembers the conversation. Exit status is 0 when
@@ -231,7 +234,7 @@ def main(argv=None):
     p.add_argument("run")
     p.add_argument("--round", dest="round_number", type=int, default=None)
 
-    p = sub.add_parser("status", help="what each seat did, with red flags and the next step",
+    p = sub.add_parser("status", help="what each seat did, with warnings and the next step",
                        description=STATUS_HELP,
                        formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("run", nargs="?", default=None, help="default: the latest run")

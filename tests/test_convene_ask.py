@@ -60,7 +60,7 @@ class AskTests(unittest.TestCase):
         self.assertTrue(first.rstrip().endswith("Answer now."))
         self.assertLess(text.index("Codex stub finding."), text.index("--- answered"),
                         "the answer comes before its receipt")
-        self.assertIn("! isolation is advisory (private-home)", text, "red flags are repeated")
+        self.assertIn("! isolation is advisory (private-home)", text, "warnings are repeated")
         self.assertIn("--- answered, round 1 of q1: codex/gpt-5.6-sol (from sol), Consultant", text)
         self.assertIn('next: convene ask --to q1 "FOLLOW-UP"', text)
         self.assertEqual(round_.status(root)["unfinished"], None, "an answered ask is finished")
@@ -155,7 +155,7 @@ class AskTests(unittest.TestCase):
                               "--name", "q-agy")
         self.assertEqual(code, 0, text)
         self.assertIn("agy/gemini-4-hydrogen-low (from hydrogen)", text)
-        self.assertIn("! tools widened from 'read' to 'write'", text)
+        self.assertIn("gave: tools write for read (agy enforces no narrower tool set", text)
         code, text = self.cli("ask", "agy/hydrogen", "--tools", "none", "Is add() right?",
                               "--name", "q-agy-none")
         self.assertEqual(code, 1)
@@ -176,7 +176,7 @@ class AskTests(unittest.TestCase):
         self.assertTrue(out1.is_file())
         self.assertTrue(out1.read_bytes().startswith(b"\x89PNG"))
         self.assertIn(f"saved: {out1.resolve()}", text)
-        self.assertIn("! granted on purpose: images", text)
+        self.assertIn("\ngave: images\n", text)
         root = self.only_run()
         self.assertIn("materials/input.png", self.prompt(root, "agy", 1))
         digest_md = (root / "board/rounds/r001/digest.md").read_text(encoding="utf-8")

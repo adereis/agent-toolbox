@@ -21,7 +21,7 @@ MODES = ("start", "resume", "fork")
 
 # Doors a seat may open on purpose. Closed by default; each grant is
 # frozen into the plan, applied by the harness, accepted by the receipt
-# checks, and reported as a red flag so the operator sees an opened door.
+# checks, and recorded in the receipt's `access` as a fact of the turn.
 GRANTS = {
     "web": "web search and fetch tools (Claude: WebSearch, WebFetch; Codex: web_search=live)",
     "mcp": "MCP servers (Claude: the account's and any --mcp-config in the seat's args; "
@@ -68,6 +68,37 @@ def granted(seat, name):
 
 def may_search(seat):
     return seat.get("tools") == "research" or granted(seat, "web")
+
+
+# A shell command that fetches from the network. Mentioning a URL is not
+# fetching one (`grep -rn https:// docs/`), so only the fetchers count.
+NETWORK_COMMAND = re.compile(r"(?:^|[\s;&|(`$])(?:curl|wget)(?=\s|$)")
+
+_CLOSED = {
+    "mcp": ("mcp", "used MCP tools it was not given"),
+    "web": ("web", "searched or fetched from the web after web was closed"),
+    "images": ("images", "generated images without the images ability"),
+}
+
+
+def closed_tools_used(seat, used):
+    """Warnings for tool calls outside what the seat was given.
+
+    ``used`` is a list of ``(kind, name)`` pairs, kind being ``mcp``,
+    ``web``, ``images`` or ``tool``. A seat is trusted: these are facts to
+    read its answer with, never a reason to discard it.
+    """
+    out, by_kind = [], {}
+    for kind, name in used:
+        by_kind.setdefault(kind, []).append(name)
+    if seat.get("tools") == "none" and used:
+        names = sorted({name for _, name in used})
+        out.append("used tools under tools = \"none\": " + ", ".join(names))
+    for kind, (ability, text) in _CLOSED.items():
+        allowed = may_search(seat) if kind == "web" else granted(seat, ability)
+        if by_kind.get(kind) and not allowed:
+            out.append(f"{text}: " + ", ".join(sorted(set(by_kind[kind]))))
+    return out
 
 
 def guard_lines(tools):
@@ -194,8 +225,8 @@ class Harness:
     home_variable = ""   # the environment variable that relocates it
     efforts: tuple = ()
     # Session-bus names the CLI must reach to run at all. The enforced jail
-    # never binds the raw bus; it proxies exactly these names in and reports
-    # the opened door as a red flag. Empty for a CLI that needs none.
+    # never binds the raw bus; it proxies exactly these names in and records
+    # them in the receipt's `access`. Empty for a CLI that needs none.
     bus_names: tuple = ()
 
     def served_model(self, record):
@@ -220,7 +251,7 @@ class Harness:
 
         Runs inside the seat's own wrapper (`launched`), after the tier has
         staged it and before the model is called, so a door the flags failed
-        to close is refused without spending the turn. A `red_flags` list in
+        to close is refused without spending the turn. A `warnings` list in
         the result joins the receipt's. A harness whose own stream proves
         what it loaded, as Claude's init row does, needs nothing here.
         """
