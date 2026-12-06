@@ -13,7 +13,7 @@ from pathlib import Path
 
 from convene import quota
 from convene.harnesses import (NETWORK_COMMAND, Capabilities, Harness, closed_tools_used,
-                               families, granted, guard_text, is_family, may_search,
+                               families, granted, guard_text, is_family, may_search, opened,
                                newest_in_family)
 from convene.storage import read, rows
 
@@ -179,7 +179,7 @@ class Codex(Harness):
     reserved = {
         "mcp_servers.": ("mcp", "grant mcp on the seat, then declare the server in config.toml "
                                 "or here"),
-        "web_search": (None, "grant web on the seat"),
+        "web_search": (None, "set web on the seat instead (it is on by default)"),
         "model_reasoning_effort": (None, "set effort on the seat"),
         "sandbox_mode": (None, "set tools on the seat"),
         "project_doc_max_bytes": (None, "grant instructions"),
@@ -200,7 +200,7 @@ class Codex(Harness):
         "features.multi_agent": (None, "every Codex seat is kept to its own thread"),
         "features.multi_agent_v2": (None, "every Codex seat is kept to its own thread"),
         "features.multi_agent_v2.": (None, "every Codex seat is kept to its own thread"),
-        "features.image_generation": ("images", "grant images on the seat"),
+        "features.image_generation": ("images", "set images = true on the seat"),
         **{f"features.{feature}": (None, "set tools on the seat") for feature in TOOL_FEATURES},
     }
 
@@ -308,7 +308,7 @@ class Codex(Harness):
         # multi-agent version; NO_SUBAGENTS covers the second.
         args += ["-c", "features.multi_agent=false", *NO_SUBAGENTS,
                  "-c", 'web_search="live"' if may_search(seat) else 'web_search="disabled"']
-        if not granted(seat, "images"):
+        if not opened(seat, "images"):
             args += NO_IMAGES
         if not granted(seat, "mcp"):
             args += NO_APPS + NO_PLUGINS

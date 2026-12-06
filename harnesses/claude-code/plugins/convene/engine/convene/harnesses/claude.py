@@ -86,7 +86,6 @@ TOOL_SETS = {
     "none": "Read",
     "read": "Read,Glob,Grep",
     "write": "Read,Write,Edit,Glob,Grep,Bash",
-    "research": "Read,Glob,Grep,WebSearch,WebFetch",
 }
 MAX_WINDOW = 1_000_000
 KEYCHAIN_HINT = 'security find-generic-password -s "Claude Code-credentials" -w'
@@ -109,8 +108,8 @@ class Claude(Harness):
         "--strict-mcp-config": (None, "grant mcp instead"),
         "--setting-sources": (None, "grant settings or instructions instead"),
         "--settings": (None, "grant hooks or settings instead; the output style stays pinned"),
-        "--tools": (None, "set tools on the seat, or grant web"),
-        "--allowedTools": (None, "set tools on the seat, or grant web"),
+        "--tools": (None, "set tools on the seat; web is on unless web = false"),
+        "--allowedTools": (None, "set tools on the seat; web is on unless web = false"),
         "--model": (None, "set model on the seat"), "--effort": (None, "set effort on the seat"),
         "--session-id": (None, "the engine owns sessions"),
         "--resume": (None, "the engine owns sessions"),
@@ -172,7 +171,7 @@ class Claude(Harness):
 
     def tool_list(self, seat):
         tools = TOOL_SETS[seat["tools"]]
-        if granted(seat, "web") and "WebSearch" not in tools:
+        if may_search(seat):
             tools += ",WebSearch,WebFetch"
         return tools
 

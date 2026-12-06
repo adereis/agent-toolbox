@@ -169,7 +169,7 @@ class AskTests(unittest.TestCase):
         sample.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRinput")
         out1 = self.box.root / "out/diagram.png"
         out2 = self.box.root / "out/diagram-v2.png"
-        code, text = self.cli("ask", "agy/hydrogen", "--no-repo", "--grant", "images",
+        code, text = self.cli("ask", "agy/hydrogen", "--no-repo", "--images",
                               "--file", str(sample), "--out", str(out1),
                               "[[stub:image]] Draw a diagram.", "--name", "q-img")
         self.assertEqual(code, 0, text)
@@ -199,17 +199,39 @@ class AskTests(unittest.TestCase):
         self.assertFalse(out3.exists())
         self.assertIn("missing.png NOT MADE", text)
 
-    def test_images_grant_enables_codex_and_refuses_claude_without_mcp(self):
+    def test_images_open_on_codex_and_are_refused_on_claude_without_mcp(self):
         out = self.box.root / "codex.png"
-        code, text = self.cli("ask", "codex/sol", "--grant", "images", "--out", str(out),
+        code, text = self.cli("ask", "codex/sol", "--images", "--out", str(out),
                               "[[stub:image]] Draw a box.", "--name", "q-codex-img")
         self.assertEqual(code, 0, text)
         self.assertTrue(out.read_bytes().startswith(b"\x89PNG"))
         argv = self.box.calls("codex", "codex")[0]["argv"]
         self.assertNotIn("features.image_generation=false", argv)
-        code, text = self.cli("ask", "claude/opus", "--grant", "images", "Draw a box.")
+        code, text = self.cli("ask", "claude/opus", "--images", "Draw a box.")
         self.assertEqual(code, 1)
         self.assertIn("no built-in image generator", text)
+        code, text = self.cli("ask", "codex/sol", "--grant", "images", "Draw a box.")
+        self.assertEqual(code, 1)
+        self.assertIn("`images = true` (or --images)", text)
+
+    def test_web_is_open_by_default_and_no_web_closes_it(self):
+        code, text = self.cli("ask", "codex/sol", "Is add() right?", "--name", "q-web")
+        self.assertEqual(code, 0, text)
+        argv = self.box.calls("codex", "codex")[0]["argv"]
+        self.assertIn('web_search="live"', argv)
+        from convene import runs
+        root = runs.resolve("q-web", self.box.project)
+        self.assertNotIn("Use no web", self.prompt(root, "codex", 1))
+        self.assertNotIn("gave:", text, "an open web is the default, not something given")
+        code, text = self.cli("ask", "claude/opus", "--no-web", "Is add() right?",
+                              "--name", "q-offline")
+        self.assertEqual(code, 0, text)
+        argv = self.box.calls("claude", "claude")[0]["argv"]
+        self.assertEqual(argv[argv.index("--tools") + 1], "Read,Glob,Grep")
+        self.assertIn("\ngave: web closed\n", text)
+        code, text = self.cli("ask", "--to", "q-offline", "--no-web", "And on zero?")
+        self.assertEqual(code, 1)
+        self.assertIn("fixed when it starts", text)
 
 
 if __name__ == "__main__":

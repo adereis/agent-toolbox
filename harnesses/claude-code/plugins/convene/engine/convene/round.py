@@ -301,6 +301,8 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     # choices, recorded as facts; they are not warnings.
     bus = launched.attestation.get("session_bus")
     access = {key: value for key, value in (
+        ("web", "closed" if seat.get("web") is False else None),
+        ("images", seat.get("images") or None),
         ("grants", seat.get("grants")), ("args", seat.get("args")), ("env", seat.get("env")),
         ("session_bus", bus["names"] if bus else None),
         ("mcp_servers", checked.get("mcp_servers")),
@@ -808,6 +810,10 @@ def render_status(data):
 def access_text(access):
     """The caller's choices beyond the defaults, as one line of facts."""
     parts = []
+    if access.get("web") == "closed":
+        parts.append("web closed")
+    if access.get("images"):
+        parts.append("images")
     if access.get("grants"):
         parts.append(", ".join(access["grants"]))
     if access.get("args"):

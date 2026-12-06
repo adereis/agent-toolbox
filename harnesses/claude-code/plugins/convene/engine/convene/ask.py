@@ -81,8 +81,8 @@ def title_of(question):
 
 
 def start(question, seat_spec, *, project=None, persona=None, tools=None, grants=(),
-          workspace=None, effort=None, files=(), out=None, name=None, timeout=None,
-          environ=None):
+          web=None, images=None, workspace=None, effort=None, files=(), out=None, name=None,
+          timeout=None, environ=None):
     """Prepare an ask and play its first round; returns the run directory."""
     if not str(question).strip():
         raise ValueError("the question is empty")
@@ -100,7 +100,8 @@ def start(question, seat_spec, *, project=None, persona=None, tools=None, grants
             supplied["tools"] = "write"
     if files:
         supplied["materials"] = _stage_files(files)
-    for key, value in (("effort", effort), ("workspace", workspace)):
+    for key, value in (("effort", effort), ("workspace", workspace), ("web", web),
+                       ("images", images)):
         if value is not None:
             supplied[key] = value
     if grants:

@@ -32,14 +32,17 @@ VISIBILITY = ("board", "blind", "sealed")
 WORKSPACES = ("none", "repo-ro", "worktree")
 COMPACTION = ("forbid", "allow")
 SEAT_FIELDS = ("harness", "model", "effort", "tools", "isolation", "visibility", "workspace",
-               "compaction")
+               "compaction", "web", "images")
+# Grants that became abilities, refused by name with their new spelling.
+RENAMED_GRANTS = {"web": "web is on by default; `web = false` (or --no-web) closes it",
+                  "images": "`images = true` (or --images) opens image generation"}
 # Doors, opened explicitly: named grants, raw harness arguments and
 # environment names passed through. Closed by default at every level.
 ACCESS_FIELDS = ("grants", "claude_args", "codex_args", "agy_args", "env")
 DEFAULTS = {"harness": "claude", "model": None, "effort": "high", "tools": "read",
             "isolation": "strongest", "visibility": "board", "workspace": "none",
             "compaction": "forbid", "rounds": 1, "jobs": None, "per_harness": 2,
-            "post_length": 400,
+            "post_length": 400, **harnesses.ABILITIES,
             "grants": [], "claude_args": [], "codex_args": [], "agy_args": [],
             "env": []}
 # What this version of the engine runs. Later phases lift these; until then
@@ -143,6 +146,10 @@ def _names(value, what):
 def _access(item, defaults, seat):
     """Grants, extra arguments and environment names, seat over defaults."""
     grants = _names(item.get("grants", defaults["grants"]), f"seat {seat['id']!r}: grants")
+    for name in grants:
+        if name in RENAMED_GRANTS:
+            raise ValueError(f"seat {seat['id']!r}: grant {name!r} is no longer a grant: "
+                             + RENAMED_GRANTS[name])
     unknown = sorted(set(grants) - set(GRANTS))
     if unknown:
         raise ValueError(f"seat {seat['id']!r}: unknown grants {unknown}; known: "
@@ -172,8 +179,14 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
     harness.check_args(seat)
     if not harness.installed():
         raise ValueError(f"seat {seat['id']!r}: {seat['harness']} is not on PATH")
+    if seat["tools"] == "research":
+        raise ValueError(f"seat {seat['id']!r}: tools = \"research\" is gone: it meant read "
+                         "plus web, and web is now on by default; write tools = \"read\"")
     if seat["tools"] not in TOOL_SETS:
         raise ValueError(f"seat {seat['id']!r}: tools must be one of {', '.join(TOOL_SETS)}")
+    for ability in harnesses.ABILITIES:
+        if not isinstance(seat[ability], bool):
+            raise ValueError(f"seat {seat['id']!r}: {ability} must be true or false")
     if seat["tools"] not in harness.tool_sets:
         if "tools" in item:
             # Asked for by name on this seat: refuse rather than quietly give
@@ -197,11 +210,11 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
         raise ValueError(f"seat {seat['id']!r}: workspace must be one of {', '.join(WORKSPACES)}")
     if seat["workspace"] == "worktree" and seat["tools"] != "write":
         raise ValueError(f"seat {seat['id']!r}: a worktree seat needs tools = \"write\"")
-    if (harnesses.granted(seat, "images") and not harness.capabilities.image_generation
+    if (seat["images"] and not harness.capabilities.image_generation
             and not harnesses.granted(seat, "mcp")):
         raise ValueError(f"seat {seat['id']!r}: {seat['harness']} has no built-in image "
-                         "generator; use agy or codex with grants = [\"images\"], or grant "
-                         "mcp as well")
+                         "generator; use agy or codex with images = true, or grant mcp as "
+                         "well")
     if seat["compaction"] not in COMPACTION:
         raise ValueError(f"seat {seat['id']!r}: compaction must be one of {', '.join(COMPACTION)}")
     asked = seat["model"]

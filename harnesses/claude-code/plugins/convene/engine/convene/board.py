@@ -15,7 +15,7 @@ import re
 import shutil
 from pathlib import Path
 
-from convene import runs, workspace
+from convene import harnesses, runs, workspace
 from convene.storage import digest, event, read, write
 
 RULE = "-" * 68
@@ -123,8 +123,7 @@ def compose_digest(root, plan, n):
     and a post alone reads like a finished turn.
     """
     labels = {s["id"]: label(s) for s in plan["seats"]}
-    research = {s["id"] for s in plan["seats"]
-                if s["tools"] == "research" or "web" in (s.get("grants") or [])}
+    offline = {s["id"] for s in plan["seats"] if not harnesses.may_search(s)}
     text = f"# The board -- round {n}\n\n"
     note = chair_note(root, n)
     if note:
@@ -134,7 +133,7 @@ def compose_digest(root, plan, n):
         post = post_path(root, name, n)
         if not post.exists():
             continue
-        mark = "  [can search the web]" if name in research else ""
+        mark = "  [no web]" if name in offline else ""
         text += f"{RULE}\n## {labels[name]}  ({name}){mark}\n{RULE}\n\n"
         text += post.read_text(encoding="utf-8").strip() + "\n\n"
         included[name] = digest(post)

@@ -15,13 +15,15 @@ annotated template is `templates/panel.toml`.
 | `harness` | `claude` | seat default: `claude`, `codex` or `agy` |
 | `model` | the harness's own | seat default; a family (`opus`, `terra`, `neon`) resolves at prepare to the newest version its harness's catalog lists and is frozen there, and a version (`opus-5.5`, `gpt-5.6-terra`, `gemini-4-carbon`) pins; unset means each harness's default family (`opus`, `terra`, `neon`); verified against the served model |
 | `effort` | `high` | seat default; harness-specific values |
-| `tools` | `read` | seat default: `none`, `read`, `write`, `research` |
+| `tools` | `read` | seat default: `none`, `read`, `write` |
+| `web` | `true` | seat default: web search and fetch; `false` closes them (`prepare --no-web`); a seat with `tools = "none"` has none |
+| `images` | `false` | seat default: image generation (agy, codex; Claude has none without `mcp`) (`prepare --images`) |
 | `isolation` | `strongest` | seat default: `strongest`, `enforced`, `private-home`, `none` |
 | `visibility` | `board` | seat default: `board` or `blind`; matters from round 2 |
 | `workspace` | `none` (`repo-ro` for a panel) | seat default: `none`, `repo-ro`, `worktree`, a private clone of the repository (needs `tools = "write"`) |
 | `compaction` | `forbid` | `forbid` pins the whole context window; `allow` lets the harness compact |
 | `persona` | none | seat default persona id |
-| `grants` | `[]` | doors opened for every seat: `web`, `mcp`, `settings`, `instructions`, `hooks`, `images` |
+| `grants` | `[]` | doors opened for every seat: `mcp`, `settings`, `instructions`, `hooks` |
 | `per_harness` | 2 | seats of one harness running at once; the cap that protects a shared quota |
 | `claude_args`, `codex_args`, `agy_args` | `[]` | raw arguments appended to that harness's command line |
 | `env` | `[]` | operator environment variable names passed through to seats |

@@ -49,8 +49,8 @@ receipt line, what the seat was given beyond the defaults, every warning,
 and the follow-up command. The second line
 is that follow-up. The seat resumes its own session on the same model
 version, so it remembers the question. The seat is closed like every
-seat: no web, no MCP servers, no operator settings or instruction files,
-and the strongest isolation tier the machine has. From a git checkout it
+seat: web search on, no MCP servers, no operator settings or instruction
+files, and the strongest isolation tier the machine has. From a git checkout it
 reads the repository read-only, and `--no-repo` withholds it. Outside a
 checkout the seat gets no files, and a directory holding the home
 directory is never bound into a seat.
@@ -58,8 +58,8 @@ directory is never bound into a seat.
 The seat is `HARNESS` or `HARNESS/FAMILY`: `codex/sol`, `codex/terra`,
 `claude/opus`, `agy/neon`, `agy/carbon`. Its persona defaults to `consultant`,
 which answers plainly and says when it thinks the question is wrong.
-`--persona`, `--tools none|read|write|research`, `--file PATH`, `--out PATH`,
-`--grant web`, `--grant images` and `--effort` set the seat for the
+`--persona`, `--tools none|read|write`, `--file PATH`, `--out PATH`,
+`--no-web`, `--images` and `--effort` set the seat for the
 conversation. `--file` stages input files under `materials/` (so an ask can
 inspect or edit images outside the checkout; the seat sees each as
 `materials/NAME`, and a question naming a host path the jailed seat
@@ -340,30 +340,32 @@ receipt says it was granted:
 
 | Where | Field | Effect |
 |---|---|---|
-| plan, seat, config file, `prepare --grant` | `grants = ["web", "mcp", "settings", "instructions", "hooks", "images"]` | named doors, mapped per harness (below) |
+| plan, seat, config file, `prepare --grant` | `grants = ["mcp", "settings", "instructions", "hooks"]` | named doors, mapped per harness (below) |
+| plan, seat, config file, `prepare --no-web` / `--images` | `web = false`, `images = true` | web search and fetch (on by default), image generation (off by default) |
 | plan, seat, config file | `claude_args = [...]`, `codex_args = [...]`, `agy_args = [...]` (a seat may write `args`) | raw arguments appended to that harness's command line, for anything without a name: `--mcp-config path`, `-c mcp_servers.x.command=...` |
 | plan, seat, config file | `env = ["NAME", ...]` | operator environment variables passed through by name, on every tier |
-| plan, seat, config file, `prepare --tools` | `tools = "write"` or `"research"` | a wider tool set |
+| plan, seat, config file, `prepare --tools` | `tools = "write"` | a wider tool set |
 
 | Grant | Claude seat | Codex seat |
 |---|---|---|
-| `web` | adds `WebSearch,WebFetch` to the tool list | `web_search="live"` |
 | `mcp` | drops the empty strict MCP config, so the account's servers and any `--mcp-config` in `args` load | keeps the account's connected apps and plugins (drops `features.apps=false` and the plugin switches) and loads `config.toml` (MCP servers live there), as `settings` does |
 | `settings` | drops `--setting-sources ""`, so the operator's settings and global `CLAUDE.md` load | drops `--ignore-user-config` |
 | `instructions` | `--setting-sources project` | keeps `AGENTS.md` and execpolicy rules (drops `project_doc_max_bytes=0`, `--ignore-rules`) |
 | `hooks` | drops `disableAllHooks` | no hooks exist |
-| `images` | refused without `mcp` (no native image generator) | drops `features.image_generation=false` (Antigravity: permits `generate_image` in transcript audit) |
 
-The receipt checks accept what was granted (an MCP call on a seat with
-`mcp`, a web fetch on a seat with `web`) and refuse the rest, and every
-grant, extra argument and passed-through variable appears in the seat's red
-flags, so an opened door is never invisible in the synthesis.
+A seat that uses something it was not given (an MCP call without `mcp`,
+a web fetch after `web = false`) keeps its answer, and the receipt warns
+about it. What the plan opened or closed (grants, `web = false`,
+`images`, extra arguments, passed-through variables) is recorded in the
+receipt's `access` and printed on its `gave:` line, so it is never
+invisible in the synthesis.
 
 Defaults that should apply to every plan go in a config file:
 `$XDG_CONFIG_HOME/agent-toolbox/convene.toml` for the user (default
 `~/.config`), `<project>/.convene/config.toml` for a project. Both accept the
 seat-default keys (`harness`, `model`, `effort`, `tools`, `isolation`,
-`visibility`, `workspace`, `compaction`, `persona`, `grants`, `claude_args`,
+`visibility`, `workspace`, `compaction`, `web`, `images`, `persona`,
+`grants`, `claude_args`,
 `codex_args`, `agy_args`, `env`, `jobs`) and nothing else; the project file wins over
 the user file, the plan over both, a seat over the plan, and `prepare`'s
 flags over the seat defaults. `prepare` prints which files it read.

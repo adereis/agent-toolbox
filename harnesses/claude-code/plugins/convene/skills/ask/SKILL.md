@@ -7,9 +7,9 @@ description: "Ask another model's own CLI session a question or generate/inspect
 
 `convene ask` is the subagent call for other harnesses. It starts one
 independent native session (`codex exec`, `claude -p` or `agy`), gives it
-your question, and prints its answer. The session is closed the way every
-convene seat is: no web, no MCP servers, no operator settings, no project
-instruction files, and the repository read-only. A receipt says which model
+your question, and prints its answer. The seat can search the web, and
+has no MCP servers, no operator settings, no project instruction files,
+and the repository read-only. A receipt says which model
 was actually served and how the seat was isolated. Follow-ups resume the
 same session, so the seat remembers the conversation.
 
@@ -90,17 +90,17 @@ Options go before or after the seat:
 - `--no-repo` withholds the repository.
 - `--persona ID` swaps the default `consultant` for a reviewer from
   `convene personas`.
-- `--tools none|read|write|research` sets the tool set. The default is
+- `--tools none|read|write` sets the tool set. The default is
   `read` (or `write` when `--out` is passed).
 - `--file PATH` (repeatable) stages a file (such as an image or note
   outside the checkout) under `materials/` for the seat to read.
 - `--out PATH` asks the seat to write `outbox/<filename>`, archives it on
   the board, and copies it to `PATH` once the turn completes.
-- `--grant web` opens web search and fetch. Open it only when the user
-  asked for it or the question cannot be answered without it, and say so
-  when you report.
-- `--grant images` enables image generation (`agy` or `codex`; Claude has
-  no built-in image generator). Pair with `--out PATH` so the generated
+- `--no-web` closes web search and fetch, which are on by default. Close
+  them when the answer must rest on the question and the repository
+  alone, such as judging whether a document stands without its sources.
+- `--images` enables image generation (`agy` or `codex`; Claude has no
+  built-in image generator). Pair with `--out PATH` so the generated
   image is copied back to a path you choose.
 - `--effort LEVEL` passes the harness's own effort level.
 
@@ -108,7 +108,7 @@ Options go before or after the seat:
 
 ```bash
 # Generate an image with Antigravity (or codex) and save it to ./diagram.png:
-convene ask agy/neon --no-repo --grant images --out ./diagram.png \
+convene ask agy/neon --no-repo --images --out ./diagram.png \
   "Generate a clean minimalist diagram of a bubblewrap sandbox."
 
 # Iterate on the image in the same session:

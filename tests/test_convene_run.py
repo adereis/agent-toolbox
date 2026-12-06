@@ -121,7 +121,7 @@ class RunTests(unittest.TestCase):
         argv = launch["argv"]
         self.assertIn("--setting-sources", argv)
         self.assertEqual(argv[argv.index("--setting-sources") + 1], "")
-        self.assertEqual(argv[argv.index("--tools") + 1], "Read,Glob,Grep")
+        self.assertEqual(argv[argv.index("--tools") + 1], "Read,Glob,Grep,WebSearch,WebFetch")
         self.assertIn("--strict-mcp-config", argv)
         self.assertIn("--autocompact", argv)
 
@@ -136,7 +136,7 @@ class RunTests(unittest.TestCase):
         argv = call["argv"]
         self.assertEqual(argv[argv.index("-s") + 1], "read-only")
         self.assertIn("--ignore-user-config", argv)
-        self.assertIn('web_search="disabled"', argv)
+        self.assertIn('web_search="live"', argv)
         self.assertIn("model_context_window=272000", argv)
 
     def test_served_model_mismatch_fails_the_seat_loudly(self):
@@ -269,7 +269,8 @@ class RunTests(unittest.TestCase):
         for scenario, warning in (("mcp", "used MCP tools it was not given: mcp__"),
                                   ("web", "after web was closed: Web")):
             with self.subTest(scenario=scenario):
-                root, _ = self.prepare(seats=[{"id": "skeptic", "persona": "quinn-t-shun"}],
+                root, _ = self.prepare(seats=[{"id": "skeptic", "persona": "quinn-t-shun",
+                                               "web": False}],
                                        brief={"text": f"[[stub:{scenario}]] Review."})
                 round_.run(root)
                 got = self.receipt(root, "skeptic")
@@ -361,7 +362,7 @@ class GrantTests(unittest.TestCase):
     def argv(self, seat, harness):
         return self.box.calls(seat, harness)[0]["argv"]
 
-    def test_closed_by_default(self):
+    def test_the_defaults_open_the_web_and_close_the_rest(self):
         root, _ = self.prepare([{"id": "c", "persona": "quinn-t-shun"},
                                 {"id": "x", "persona": "sec-urity", "harness": "codex",
                                  "model": "gpt-5.5", "effort": "low"}])
@@ -370,10 +371,10 @@ class GrantTests(unittest.TestCase):
         self.assertIn("--strict-mcp-config", claude)
         self.assertEqual(claude[claude.index("--setting-sources") + 1], "")
         self.assertIn('"disableAllHooks": true', claude[claude.index("--settings") + 1])
-        self.assertNotIn("WebSearch", claude[claude.index("--tools") + 1])
+        self.assertIn("WebSearch,WebFetch", claude[claude.index("--tools") + 1])
         for flag in ("--ignore-user-config", "--ignore-rules", "project_doc_max_bytes=0",
-                     'web_search="disabled"', "features.apps=false", "features.plugins=false",
-                     "features.remote_plugin=false"):
+                     'web_search="live"', "features.apps=false", "features.plugins=false",
+                     "features.remote_plugin=false", "features.image_generation=false"):
             self.assertIn(flag, codex)
         got = read(root / "records/c/r001/receipt.json")
         self.assertEqual(len(got["warnings"]), 1)
@@ -427,22 +428,22 @@ class GrantTests(unittest.TestCase):
             [{"id": "c", "persona": "quinn-t-shun"},
              {"id": "x", "persona": "sec-urity", "harness": "codex", "model": "gpt-5.5",
               "effort": "low"}],
-            grants=["web", "mcp", "settings", "instructions", "hooks"])
+            grants=["mcp", "settings", "instructions", "hooks"], web=False)
         round_.run(root)
         claude, codex = self.argv("c", "claude"), self.argv("x", "codex")
         self.assertNotIn("--strict-mcp-config", claude)
         self.assertNotIn("--setting-sources", claude)
         self.assertNotIn("disableAllHooks", claude[claude.index("--settings") + 1])
-        self.assertIn("WebSearch,WebFetch", claude[claude.index("--tools") + 1])
+        self.assertNotIn("WebSearch", claude[claude.index("--tools") + 1])
         for flag in ("--ignore-user-config", "--ignore-rules", "project_doc_max_bytes=0",
                      "features.apps=false"):
             self.assertNotIn(flag, codex)
-        self.assertIn('web_search="live"', codex)
+        self.assertIn('web_search="disabled"', codex)
         got = read(root / "records/c/r001/receipt.json")
-        self.assertEqual(got["access"]["grants"], ["web", "mcp", "settings", "instructions",
-                                                   "hooks"])
+        self.assertEqual(got["access"]["grants"], ["mcp", "settings", "instructions", "hooks"])
+        self.assertEqual(got["access"]["web"], "closed")
         self.assertFalse([w for w in got["warnings"] if "web" in w or "grant" in w])
-        self.assertIn("[can search the web]", board.text(root, frozen))
+        self.assertIn("[no web]", board.text(root, frozen))
 
     def test_instructions_alone_keeps_the_operator_settings_out(self):
         root, _ = self.prepare([{"id": "c", "persona": "quinn-t-shun", "grants": ["instructions"]}])
@@ -453,7 +454,7 @@ class GrantTests(unittest.TestCase):
 
     def test_granted_tools_pass_the_receipt_checks(self):
         root, _ = self.prepare([{"id": "c", "persona": "quinn-t-shun", "grants": ["mcp"]},
-                                {"id": "w", "persona": "sec-urity", "grants": ["web"]}],
+                                {"id": "w", "persona": "sec-urity"}],
                                brief={"text": "[[stub:mcp]] Review."})
         (environment_of(root) / "work/w/START.md").write_text("[[stub:web]] Review.\n")
         # The standing assignment is hashed, so edit the frozen digest to match
@@ -521,20 +522,31 @@ class GrantTests(unittest.TestCase):
         self.assertEqual(self.prepare(seats)[1]["seats"][0]["args"], ["--enable", "apps"])
 
     def test_unknown_grant_names_the_known_ones(self):
-        with self.assertRaisesRegex(ValueError, r"unknown grants \['network'\].*web \("):
+        with self.assertRaisesRegex(ValueError, r"unknown grants \['network'\].*mcp \("):
             self.prepare([{"id": "c", "persona": "quinn-t-shun", "grants": ["network"]}])
+
+    def test_a_retired_spelling_is_refused_with_its_replacement(self):
+        for fields, message in (({"grants": ["web"]}, "web is on by default"),
+                                ({"grants": ["images"]}, "`images = true`"),
+                                ({"tools": "research"}, "write tools = \"read\""),
+                                ({"web": "yes"}, "web must be true or false")):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, message):
+                self.prepare([{"id": "c", "persona": "quinn-t-shun", **fields}])
 
     def test_prepare_overrides_win_and_are_recorded(self):
         root, frozen = self.prepare([{"id": "c", "persona": "quinn-t-shun"}],
-                                    _overrides={"grants": ["web"], "tools": "write"})
-        self.assertEqual(frozen["seats"][0]["grants"], ["web"])
+                                    _overrides={"grants": ["hooks"], "tools": "write",
+                                                "web": False})
+        self.assertEqual(frozen["seats"][0]["grants"], ["hooks"])
         self.assertEqual(frozen["seats"][0]["tools"], "write")
-        self.assertEqual(frozen["overrides"], {"grants": ["web"], "tools": "write"})
+        self.assertIs(frozen["seats"][0]["web"], False)
+        self.assertEqual(frozen["overrides"], {"grants": ["hooks"], "tools": "write",
+                                               "web": False})
 
     def test_config_files_supply_defaults_in_order(self):
         user = self.box.root / "config/agent-toolbox/convene.toml"
         user.parent.mkdir(parents=True)
-        user.write_text('grants = ["web"]\nmodel = "sonnet"\neffort = "low"\n')
+        user.write_text('web = false\nmodel = "sonnet"\neffort = "low"\n')
         os.environ["XDG_CONFIG_HOME"] = str(self.box.root / "config")
         self.addCleanup(os.environ.pop, "XDG_CONFIG_HOME", None)
         project = self.box.project / ".convene/config.toml"
@@ -547,7 +559,7 @@ class GrantTests(unittest.TestCase):
         self.assertEqual(seats["c"]["model"], "haiku", "project beats user")
         self.assertEqual(seats["d"]["model"], "opus", "seat beats both")
         self.assertEqual(seats["c"]["effort"], "low")
-        self.assertEqual(seats["c"]["grants"], ["web"])
+        self.assertIs(seats["c"]["web"], False)
         self.assertEqual(frozen["config_sources"], [str(user), str(project)])
         project.write_text('colour = "blue"\n')
         with self.assertRaisesRegex(ValueError, "unknown keys \\['colour'\\]"):

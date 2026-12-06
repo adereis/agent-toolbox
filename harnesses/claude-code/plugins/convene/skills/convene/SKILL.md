@@ -162,13 +162,13 @@ name it beside the seat's findings when it matters to them.
 
 ## Opening doors
 
-Seats are closed by default: no web, no MCP servers (for Codex, none of the
-account's connected apps or plugins either), no operator settings, no project
-instruction files, no hooks. When the user asks for one of
-those, or a seat needs it (a reviewer that must check a source, a seat
-that must call a project MCP server), open it explicitly: `grants` in the
-plan or seat, `prepare --grant web,mcp` for one run, or the user's config
-file for every run. Raw harness arguments (`claude_args`, `codex_args`, `agy_args`)
+Seats can search and fetch from the web unless `web = false` (or
+`prepare --no-web`) closes it. They hold no MCP servers (for Codex, none of
+the account's connected apps or plugins either), no operator settings, no
+project instruction files and no hooks. When the user asks for one of those,
+or a seat needs it (a seat that must call a project MCP server), open it
+explicitly: `grants` in the plan or seat, `prepare --grant mcp` for one run,
+or the user's config file for every run. Raw harness arguments (`claude_args`, `codex_args`, `agy_args`)
 cover anything without a name. Never open a door silently to make a run
 work; say which one and why in the report.
 

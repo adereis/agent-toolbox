@@ -16,14 +16,17 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-TOOL_SETS = ("none", "read", "write", "research")
+TOOL_SETS = ("none", "read", "write")
+# What a seat can do beyond its tool set, each a plain switch on the seat:
+# web search and fetch are on unless closed, image generation is off unless
+# opened. They are the caller's choices and recorded as facts.
+ABILITIES = {"web": True, "images": False}
 MODES = ("start", "resume", "fork")
 
 # Doors a seat may open on purpose. Closed by default; each grant is
 # frozen into the plan, applied by the harness, accepted by the receipt
 # checks, and recorded in the receipt's `access` as a fact of the turn.
 GRANTS = {
-    "web": "web search and fetch tools (Claude: WebSearch, WebFetch; Codex: web_search=live)",
     "mcp": "MCP servers (Claude: the account's and any --mcp-config in the seat's args; "
            "Codex: the account's connected apps and plugins and the user config's "
            "mcp_servers, which implies `settings`)",
@@ -32,8 +35,6 @@ GRANTS = {
     "instructions": "project instruction files (Claude: project setting sources; Codex: "
                     "AGENTS.md and execpolicy rules)",
     "hooks": "lifecycle hooks (Claude only; Codex has none)",
-    "images": "image generation tools (Antigravity: generate_image; Codex: drops "
-              "features.image_generation=false; Claude Code has no native image generator)",
 }
 
 # What reaches a seat from the operator's environment, and nothing else.
@@ -67,7 +68,20 @@ def granted(seat, name):
 
 
 def may_search(seat):
-    return seat.get("tools") == "research" or granted(seat, "web")
+    """Web search and fetch: on by default, closed by `web = false`.
+
+    A seat with `tools = "none"` has no tools at all, so no web either.
+    """
+    return bool(seat.get("web", ABILITIES["web"])) and seat.get("tools") != "none"
+
+
+def opened(seat, name):
+    """Whether ability or grant ``name`` is open on the seat."""
+    if name == "web":
+        return may_search(seat)
+    if name in ABILITIES:
+        return bool(seat.get(name, ABILITIES[name]))
+    return granted(seat, name)
 
 
 # A shell command that fetches from the network. Mentioning a URL is not
@@ -95,33 +109,26 @@ def closed_tools_used(seat, used):
         names = sorted({name for _, name in used})
         out.append("used tools under tools = \"none\": " + ", ".join(names))
     for kind, (ability, text) in _CLOSED.items():
-        allowed = may_search(seat) if kind == "web" else granted(seat, ability)
+        allowed = opened(seat, ability)
         if by_kind.get(kind) and not allowed:
             out.append(f"{text}: " + ", ".join(sorted(set(by_kind[kind]))))
     return out
 
 
-def guard_lines(tools):
-    """Prompt lines that restate the tool policy the flags already enforce.
-
-    Flags stop a tool from existing; these stop the model from asking for
-    one and reading the refusal as a hint about its situation.
-    """
-    text = ""
-    if tools != "research":
-        text += "\nUse no web or external services. Work only with the supplied material.\n"
-    if tools == "none":
-        text += "\nUse no tools. Return your answer directly.\n"
-    return text
+NO_WEB = "\nUse no web or external services. Work only with the supplied material.\n"
+NO_TOOLS = "\nUse no tools. Return your answer directly.\n"
 
 
 def guard_text(seat):
-    """The guard lines for a seat, minus the ones its grants contradict."""
-    text = guard_lines(seat["tools"])
-    if granted(seat, "web") or granted(seat, "mcp"):
-        text = text.replace(
-            "\nUse no web or external services. Work only with the supplied material.\n", "")
-    return text
+    """Prompt lines that restate what the flags already closed.
+
+    Flags stop a tool from existing; these stop the model from asking for
+    one and reading the refusal as a hint about its situation. A seat with
+    the web open hears nothing about it.
+    """
+    if seat["tools"] == "none":
+        return NO_WEB + NO_TOOLS
+    return "" if may_search(seat) or granted(seat, "mcp") else NO_WEB
 
 
 # A plan names a model family (`opus`, `terra`, `neon`) and the engine
@@ -213,7 +220,7 @@ class Harness:
             for prefix, (unlock, hint) in self.reserved.items():
                 if key == prefix or arg.startswith(prefix + "=") or (
                         prefix.endswith(".") and key.startswith(prefix)):
-                    if unlock and granted(seat, unlock):
+                    if unlock and opened(seat, unlock):
                         break
                     raise ValueError(f"seat {seat['id']!r}: {arg!r} in args: {hint}")
 

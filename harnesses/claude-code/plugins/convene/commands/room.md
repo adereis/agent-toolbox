@@ -1,6 +1,6 @@
 ---
 description: Convene a room of seats to discuss a feature over rounds on a shared board, draft it in a worktree, critique and revise it
-argument-hint: "discuss | [seat=harness/model ...] [--persona ID ...] [rounds=N] [grant=web,mcp] brief text"
+argument-hint: "discuss | [seat=harness/model ...] [--persona ID ...] [rounds=N] [grant=mcp] [no-web] brief text"
 disable-model-invocation: true
 ---
 

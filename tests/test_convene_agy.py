@@ -143,7 +143,7 @@ class AntigravityTests(unittest.TestCase):
         for scenario, warning in (("path-violation", "reached outside its scope"),
                                   ("web", "after web was closed")):
             with self.subTest(scenario=scenario):
-                root, _ = self.prepare(brief={"text": f"[[stub:{scenario}]] Review."})
+                root, _ = self.prepare(brief={"text": f"[[stub:{scenario}]] Review."}, web=False)
                 round_.run(root)
                 got = read(root / "records/g/r001/receipt.json")
                 self.assertEqual(got["status"], "answered")
@@ -175,7 +175,7 @@ class AntigravityTests(unittest.TestCase):
         root, _ = self.prepare(brief={"text": "[[stub:tools]] Review."})
         round_.run(root)
         self.assertEqual(read(root / "records/g/r001/receipt.json")["tools_used"], ["read_file"])
-        root, _ = self.prepare(brief={"text": "[[stub:web]] Review."}, grants=["web"])
+        root, _ = self.prepare(brief={"text": "[[stub:web]] Review."})
         round_.run(root)
         got = read(root / "records/g/r001/receipt.json")
         self.assertEqual((got["status"], behaviour(got)), ("answered", []))
@@ -184,7 +184,7 @@ class AntigravityTests(unittest.TestCase):
         got = read(root / "records/g/r001/receipt.json")
         self.assertEqual(got["status"], "answered")
         self.assertIn("generated images without the images ability", " ".join(got["warnings"]))
-        root, _ = self.prepare(brief={"text": "[[stub:image]] Draw."}, grants=["images"])
+        root, _ = self.prepare(brief={"text": "[[stub:image]] Draw."}, images=True)
         round_.run(root)
         got = read(root / "records/g/r001/receipt.json")
         self.assertEqual((got["status"], behaviour(got)), ("answered", []))

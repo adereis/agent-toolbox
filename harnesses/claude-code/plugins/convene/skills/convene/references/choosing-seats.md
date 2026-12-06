@@ -39,8 +39,10 @@ distrusts claims (`quinn-t-shun`) suits the role. On any tier but
 **Tools.** `read` (the default) lets a seat read the repository and its
 materials. `none` is for a seat that must answer from the brief alone;
 it cannot take materials. `write` adds edit and shell tools, which a
-panel does not need. `research` adds the web; use it only when a seat
-must check a source, and expect the board to mark that seat.
+panel does not need. Every seat can search and fetch from the web unless
+`web = false` closes it; close it when a seat's view must rest on the
+brief and the repository alone, and expect the board to mark that seat
+`[no web]`. `images = true` opens image generation on agy and Codex.
 
 **Isolation.** `strongest` (the default) picks `enforced` on Linux with
 bubblewrap, else `private-home`. Set a seat to `none` only for a

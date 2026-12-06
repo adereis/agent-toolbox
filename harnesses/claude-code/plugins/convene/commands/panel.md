@@ -1,6 +1,6 @@
 ---
 description: Convene a multi-seat review panel over a commit range, on independent native CLI sessions, and synthesize the board
-argument-hint: "discuss | <A..B | HEAD> [seat=harness/model ...] [--persona ID ...] [grant=web,mcp] [tools=read|write|research] [brief text]"
+argument-hint: "discuss | <A..B | HEAD> [seat=harness/model ...] [--persona ID ...] [grant=mcp] [tools=read|write] [no-web] [brief text]"
 disable-model-invocation: true
 ---
 
@@ -30,10 +30,11 @@ Interpret them as:
   says which are);
 - `--persona ID` (repeatable) assigns personas to the seats in order;
   `convene personas list` prints the catalog;
-- `grant=web,mcp,settings,instructions,hooks` opens those doors for
-  every seat (`prepare --grant`); `tools=write|research` widens the tool
-  set. Open a door only when the user asked for it or a seat cannot do
-  its job without it, and say so in the report;
+- `grant=mcp,settings,instructions,hooks` opens those doors for every
+  seat (`prepare --grant`); `tools=write` widens the tool set. Web
+  search is on unless `no-web` (`prepare --no-web`) closes it, for a
+  panel that must judge the change on its own. Say in the report what
+  the run opened or closed;
 - anything else is the brief, appended to the template's default brief.
 
 Then:
