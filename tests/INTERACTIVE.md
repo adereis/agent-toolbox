@@ -258,7 +258,7 @@ say `judging is advisory`.
 **Prerequisites:** `agy` logged in (`~/.gemini/oauth_creds.json`), Linux
 with `bwrap` and `xdg-dbus-proxy`, run from a desktop session (the
 keyring is reached over the session bus). One seat on a cheap model
-tier `agy models` lists (`hydrogen` or `flash` at `effort = "low"`).
+tier `agy models` lists (`hydrogen` at `effort = "low"`).
 
 **Doctor:** `convene doctor` must list `agy` with a version and
 `credentials present`, and its `--model` probe `✓` (this probe reaches the

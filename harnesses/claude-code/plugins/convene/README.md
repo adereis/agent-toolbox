@@ -171,7 +171,7 @@ filled in from the template's defaults. A run starts several provider
 sessions and spends real quota, so you see the plan before it spends any.
 
 Name a seat's model by its family: `fable`, `opus`, `sonnet`, `haiku`,
-`terra`, `sol`, `neon`, `carbon`, `hydrogen`, `argon`, `flash`. `prepare`
+`terra`, `sol`, `neon`, `carbon`, `hydrogen`. `prepare`
 resolves a family to the newest version
 that harness's own catalog lists, so a plan written today picks up next
 month's release without an edit. The resolved version is frozen into the

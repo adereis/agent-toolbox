@@ -66,7 +66,7 @@ class Antigravity(Harness):
         return {}
 
     def credited_model(self, served):
-        # A slug carries the turn's effort (`gemini-4-argon-medium`), which is
+        # A slug carries the turn's effort (`gemini-4-neon-medium`), which is
         # a setting of the turn, not part of the model's API id.
         return re.sub(r"-(" + "|".join(self.efforts) + r")$", "", super().credited_model(served))
 
@@ -95,7 +95,7 @@ class Antigravity(Harness):
         if "orchestrator" in model:
             raise ValueError(f"agy model {model!r} runs a two-model planner and executor, "
                              "so its receipt cannot name one served model; name a model "
-                             "family such as neon, carbon, hydrogen or argon")
+                             "family such as neon, carbon or hydrogen")
         available = self.models()
         out = {"model": model, "effort": effort, "context_window": None,
                "model_evidence": "stream init or result model"}

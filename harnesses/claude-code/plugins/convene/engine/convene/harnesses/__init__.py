@@ -178,8 +178,8 @@ def newest_in_family(family, slugs):
     A slug is in the family when every family word is one of its words.
     Among those, the members with the fewest words win, so `terra` means
     `gpt-5.6-terra` and not a later `gpt-6-terra-mini`. Two different word
-    sets left tied are ambiguous, as `gemini` is across Neon, Carbon, Argon,
-    Hydrogen and Flash, and the refusal names them. Inside the family the
+    sets left tied are ambiguous, as `gemini` is across Neon, Carbon and
+    Hydrogen, and the refusal names them. Inside the family the
     highest version wins.
     """
     wanted = set(_words(family))

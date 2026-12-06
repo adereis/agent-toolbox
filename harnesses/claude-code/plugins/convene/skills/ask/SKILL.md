@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Ask another model's own CLI session a question or generate/inspect an image, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\", fable, sonnet, haiku), Antigravity (\"ask agy\", \"ask gemini\", neon, carbon, hydrogen, argon). Use when the user names one of those to ask, consult, get a second opinion, inspect an image, generate an image, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
+description: "Ask another model's own CLI session a question or generate/inspect an image, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\", fable, sonnet, haiku), Antigravity (\"ask agy\", \"ask gemini\", neon, carbon, hydrogen). Use when the user names one of those to ask, consult, get a second opinion, inspect an image, generate an image, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
 ---
 
 # Ask another model
@@ -31,16 +31,17 @@ The user names a harness and maybe a model family. Pass it as
 | codex sol, sol, terra, luna | `codex/sol`, `codex/terra`, `codex/luna` |
 | claude, fable, opus, sonnet, haiku | `claude/fable`, `claude/opus`, `claude/sonnet`, `claude/haiku` |
 | agy, antigravity, gemini | `agy` (its default family, `neon`) |
-| neon, carbon, hydrogen, argon | `agy/neon`, `agy/carbon`, `agy/hydrogen`, `agy/argon` |
-| gemini flash, flash | `agy/flash` |
+| neon, carbon, hydrogen | `agy/neon`, `agy/carbon`, `agy/hydrogen` |
 
 Name a family, never a version, unless the user named a version. The
 engine resolves the family to the newest model that harness lists and
 prints what it chose, as in `gpt-6.1-sol (from sol)`. It refuses a name
 no catalog can place and lists the families that exist; report that
-rather than guessing another. Bare `gemini` is ambiguous in the catalog
-across Neon, Carbon, Argon, Hydrogen and Flash, which is why the table
-maps a bare "ask gemini" to `agy`.
+rather than guessing another. agy's catalog changes often (Flash and
+Argon have left it), so a family the user names that it no longer lists
+is refused the same way. Bare `gemini` is ambiguous in the catalog
+across Neon, Carbon and Hydrogen, which is why the table maps a bare
+"ask gemini" to `agy`.
 
 ## Choosing the context
 
