@@ -68,10 +68,11 @@ PAUSE_ACTION = (
     "subagents may be killed with manage_subagents and re-launched after RESUME)."
 )
 RESUME_ACTION = (
-    "Resume the paused work: message any waiting subagents with send_message, "
-    "re-launch any killed subagents from their preserved logs/artifacts, then "
-    "continue the plan. Re-arm both watchers (run_command, WaitMsBeforeAsync=500, "
-    "IsDaemon=false, BypassSandbox=true), one task each:"
+    "If work was paused, resume it at full effort: message any waiting "
+    "subagents with send_message, re-launch any killed subagents from their "
+    "preserved logs/artifacts, then continue the plan. If nothing is pending, "
+    "stay idle. Either way, re-arm both watchers (run_command, "
+    "WaitMsBeforeAsync=500, IsDaemon=false, BypassSandbox=true), one task each:"
 )
 
 

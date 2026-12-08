@@ -7,9 +7,9 @@ disable-model-invocation: true
 The user has turned on usage pacing for the rest of this session. Long
 autonomous runs, and fan-outs of subagents in particular, can exhaust the
 plan's 5-hour window mid-task. When that happens every running agent fails
-at once and nothing brings the session back. Pacing spends the window
-deliberately, pauses before the limit, and resumes on its own after the
-reset.
+at once and nothing brings the session back. Pacing limits parallel
+fan-out past 50%, pauses before a limit is hit, and resumes at full steam
+after the reset.
 
 If the user invoked this skill with `off`, stop both watchers below with
 `manage_task` (`Action: "kill"`), tell the user that pacing is off, and
@@ -85,23 +85,27 @@ without it.
 
 ## While it is on
 
-Pacing changes when work runs and how much runs at once, never what runs.
-Never drop, shrink or defer a planned step to save quota.
+**Never compromise quality, effort, thoroughness, or scope because of usage
+limits.** Reducing scope, skipping steps or checks, cutting corners, or
+lowering effort to save quota is exclusively a decision for the user to
+make explicitly — never something you decide autonomously. Pacing only
+controls parallel fan-out (subagents) and when work pauses and resumes; it
+never changes how hard you work or what you deliver.
 
 - **Before starting subagents**, run `status`. Below 50% of the 5-hour
   window this skill sets no cap.
 - **Past 50% of the 5-hour window**, run at most 3 subagents in parallel
   until the reset. Queue the rest and start each one as another finishes.
   Agents already running keep running; just start no new ones until fewer
-  than 3 are left. Spread the remaining work over the hours left before the
-  reset, which `status` and the event both print. The weekly window has no
-  50% advisory.
+  than 3 are left. If you are not running subagents (or are within the
+  3-agent cap), keep working at full effort and full quality until a pause
+  line is reached. The weekly window has no 50% advisory.
 
 ## Events
 
-**PACE.** Apply the 3-agent limit above and re-arm the alarm with the
-printed command. Tell the user in one line, with the hours left until the
-reset.
+**PACE.** Apply the 3-agent parallelism limit above (without reducing
+effort, quality, or scope) and re-arm the alarm with the printed command.
+Tell the user in one line, with the hours left until the reset.
 
 **PAUSE.** The user may already have told you in this session to keep
 going past the pause line. If so, keep working: the override holds until
@@ -131,17 +135,23 @@ the wake reports RESUME, and the wake stays armed. Otherwise, pause:
   usage, the time work resumes, and that they can say "keep going" to
   override.
 
-**RESUME.** Run `status`. Continue waiting subagents with `send_message`,
-re-launch any subagents killed at the pause (pointing them at preserved
-artifacts if useful), then continue the plan. If the limit hit mid-turn
-instead, check what was in flight before continuing. Re-arm both watchers.
+**RESUME.** Run `status`. If work was paused, resume it at full steam:
+continue waiting subagents with `send_message`, re-launch any subagents
+killed at the pause (pointing them at preserved artifacts if useful), then
+continue the plan at full effort and original scope. If the limit hit
+mid-turn instead, check what was in flight before continuing. If nothing is
+pending, stay idle. Either way, re-arm both watchers.
 
 **STALE.** `agy usage --json` stopped refreshing, so the thresholds cannot
 be checked. Tell the user in one line, including the error it printed,
 keep working, and re-arm the alarm.
 
-When the autonomous work is finished and you hand the session back with
-nothing left to do, stop both watchers with `manage_task(Action="kill")`.
-Otherwise a reset or another session's usage would wake an idle session.
-Say that pacing is still on and that the watchers are re-armed when new
-autonomous work starts. Re-arm them then.
+## Staying on until disabled
+
+Once enabled, pacing and its watchers stay active for the remainder of the
+session until the user explicitly turns it off (`/usage-pacing off`). Do
+**not** stop the watchers just because a task or autonomous run finished.
+If a watcher wakes the session while nothing is pending, confirm no work is
+pending, re-arm the watcher(s) as the event specifies (on `PAUSE`, confirm
+`wake` is running and wait for `RESUME` before re-arming `alarm`), and
+return to idle.

@@ -58,8 +58,9 @@ PAUSE_ACTION = (
     "one to resume, and leave quota-free background jobs running."
 )
 RESUME_ACTION = (
-    "Resume the paused work: restart each sub-agent stopped at the pause with "
-    "SendMessage, then continue the plan. Re-arm both watchers, one "
+    "If work was paused, resume it at full effort: restart each sub-agent "
+    "stopped at the pause with SendMessage, then continue the plan. If "
+    "nothing is pending, stay idle. Either way, re-arm both watchers, one "
     "background task each:"
 )
 

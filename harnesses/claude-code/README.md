@@ -30,7 +30,7 @@ the skill asks for the whole question as its argument. It also advances the
 baseline just before returning the report rather than after it is read;
 `--since` the version the report names brings that digest back.
 
-The `usage-pacing` skill is Claude Code only and typed on request
+The `usage-pacing` skill is typed on request
 (`/usage-pacing`, `/usage-pacing off`); the model cannot invoke it, so it
 costs no context until used. It turns a long autonomous run into one that
 paces itself against the subscription's 5-hour and weekly limits, pauses

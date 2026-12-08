@@ -203,10 +203,9 @@ def pace_message(snap, now, cmd_fn=command):
     return "\n".join([
         f"PACE: the 5-hour window is at {percent_text(percent)} and resets at "
         f"{clock(reset, now)}, in {span(reset - now)}.",
-        f"Spread the remaining work over those {span(reset - now)}: run at most "
-        f"{MAX_PARALLEL} sub-agents in parallel until the reset, queue the rest "
-        "and start each one as another finishes. Running agents keep running. "
-        "This changes the pace, never the scope.",
+        f"Limit parallel fan-out to at most {MAX_PARALLEL} sub-agents until "
+        "the reset, queue the rest and start each one as another finishes. "
+        "Running agents keep running. Never reduce effort, quality, or scope.",
         "Re-arm the alarm:",
         f"  {cmd_fn('alarm', '--advised', iso(reset))}",
     ])

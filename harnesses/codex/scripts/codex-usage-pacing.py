@@ -167,8 +167,9 @@ def queue_wake(codex, daemon, invocation):
         "released at least two minutes ago. Follow the usage-pacing skill from "
         "this conversation and check status with --wake-id " + invocation + ". "
         "If the watcher still matches and earlier authorized work is unfinished, "
-        "continue it from its last checkpoint and recover any interrupted steps. "
-        "If the watcher was stopped or replaced, discard this event."
+        "resume it at full effort from its last checkpoint and recover any "
+        "interrupted steps. If nothing is pending, leave the service running and "
+        "return to idle. If the watcher was stopped or replaced, discard this event."
     )
     result = run(codex, "queue", "--remote", f"unix://{daemon.socket}", "--resume",
                  "--thread", daemon.thread_id, "--message", message)
