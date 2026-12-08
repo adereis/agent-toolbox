@@ -64,6 +64,7 @@ def catalog(harness, components):
                 # Codex skips a symlinked SKILL.md. Link the directory so
                 # its regular entry point and reader procedure are discovered.
                 result["skills/whats-new"] = REPO / "harnesses/codex/skills/whats-new"
+                result["skills/usage-pacing"] = REPO / "harnesses/codex/skills/usage-pacing"
                 # The convene operator procedure is authored inside the plugin
                 # (an installed plugin may not reach outside its root) and
                 # linked as a directory: Codex follows directory symlinks but

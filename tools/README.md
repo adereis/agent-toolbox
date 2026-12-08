@@ -29,11 +29,11 @@ public release notes only. See the [Codex release digest](../harnesses/codex/REA
 Transcript and changelog text are untrusted input and must not reach a
 terminal with their escape sequences intact.
 
-`_usage_pacing.py` provides the shared threshold arithmetic, release
-calculations, wording, and `alarm`/`wake` watcher loops used by
-`harnesses/claude-code/scripts/claude-code-usage-pacing.py` and
-`harnesses/agy/scripts/agy-usage-pacing.py`. Keep it with the checkout when
-running or symlinking those utilities.
+`_usage_pacing.py` provides the shared quota thresholds and release
+calculations for Claude Code, Antigravity, and Codex. Claude Code and
+Antigravity also use its foreground watcher loops. Codex uses its own
+daemon and systemd integration. Keep the checkout when symlinking the
+utilities.
 
 The browser lists history before asking to resume. It passes the selected
 harness configuration directory to the native process, requires an explicit

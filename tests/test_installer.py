@@ -50,7 +50,13 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual((target / "skills/whats-new/references/workflow.md").resolve(), REPO / "skills/whats-new/SKILL.md")
             self.assertTrue((target / "skills/whats-new/SKILL.md").is_file())
         self.assertTrue((claude / "skills/usage-pacing/SKILL.md").is_file())
-        self.assertFalse((codex / "skills/usage-pacing").exists())
+        pacing = codex / "skills/usage-pacing"
+        self.assertEqual(pacing.resolve(), REPO / "harnesses/codex/skills/usage-pacing")
+        self.assertTrue((pacing / "SKILL.md").is_file())
+        self.assertIn("allow_implicit_invocation: false", (pacing / "agents/openai.yaml").read_text())
+        self.install(codex, installer.catalog("codex", ["scripts"]), True)
+        self.assertEqual((codex / "scripts/codex-usage-pacing.py").resolve(),
+                         REPO / "harnesses/codex/scripts/codex-usage-pacing.py")
         self.assertFalse((codex / "settings.json").exists())
         self.assertFalse((claude / "settings.json").exists())
 

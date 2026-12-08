@@ -84,6 +84,13 @@ rules in `skills/whats-new/`; install the Codex skill as a directory link
 so its regular `SKILL.md` is discoverable. The utility's skill inventory
 must follow the same entry-point rule as native discovery.
 
+The Codex usage-pacing skill reads the active thread's local app-server
+daemon and shares quota arithmetic through `tools/_usage_pacing.py`.
+The user service is scoped to Codex home and thread UUID. Its runtime
+reading carries the systemd invocation ID so a queued wake from a stopped
+service cannot restart work after a new arm. Keep credentials and account
+identity out of unit arguments, runtime state, logs, and wake messages.
+
 ## Convene plugin
 
 `harnesses/claude-code/plugins/convene/` is a Claude Code plugin and the

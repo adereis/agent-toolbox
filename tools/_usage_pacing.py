@@ -1,6 +1,6 @@
 """Shared arithmetic, formatting, and watcher loops for usage-pacing utilities.
 
-Both Claude Code and Antigravity (agy) pace long autonomous runs against a
+Claude Code, Antigravity (agy), and Codex pace long autonomous runs against a
 5-hour window and a weekly window using the same three rules:
 
   * 50% of the 5-hour window: pace, with at most three sub-agents in parallel

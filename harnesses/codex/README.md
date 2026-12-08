@@ -9,6 +9,41 @@ gives the model, so confirm `teach` by invoking `$teach` rather than by asking
 which skills are listed.
 The release digest skill supports normal automatic discovery.
 
+## Usage pacing
+
+Invoke `$usage-pacing` before a long autonomous task. The skill reads the
+local daemon's ChatGPT subscription limits for the `codex` bucket and checks
+them while it supervises work. At 50% of the five-hour window it limits
+fan-out to three agents. It pauses at 95% of that window or at the weekly
+threshold, which rises to 98% for the final 16 hours and 100% for the final
+two hours. A user service polls each minute and queues a continuation on
+the same thread two minutes after the last blocking window releases.
+The service checks for fresh quota before sending the continuation.
+
+Install the skill and utility together, then open a fresh Codex CLI session.
+
+```bash
+python3 tools/install.py --harness codex --scope user \
+  --component skills --component scripts --apply
+
+~/.agents/scripts/codex-usage-pacing.py status
+```
+
+Run `status` inside a Codex CLI tool shell or supply `--thread UUID` before
+the subcommand. Use `$usage-pacing off` to stop the service. If a wake is
+queued but the daemon cannot start the thread, resume that thread normally
+to receive the queued message. The status output names the service for
+`journalctl --user -u SERVICE`.
+
+Automatic wake requires Linux user systemd 254+, Python 3.11+ with
+`websockets` 12+ (Fedora package `python3-websockets`), and a saved local
+ChatGPT subscription thread on the Codex daemon. The CLI and daemon need
+support for `codex queue --resume`. Use the same `CODEX_HOME` as the
+session. API billing and custom model providers are outside this workflow.
+The watcher survives the current turn and ends on user-service shutdown.
+During an active turn the assistant checks quota at work checkpoints.
+An already-running tool can finish before the next check.
+
 ## Personal configuration template
 
 The [bootstrap template](../../examples/codex/README.md) records the
