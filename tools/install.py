@@ -56,8 +56,6 @@ def catalog(harness, components):
                 result["skills/teach/references/workflow.md"] = REPO / "skills/teach/SKILL.md"
                 result["skills/whats-new/SKILL.md"] = REPO / "harnesses/claude-code/skills/whats-new/SKILL.md"
                 result["skills/whats-new/references/workflow.md"] = REPO / "skills/whats-new/SKILL.md"
-                # Claude Code only: it paces against claude.ai plan windows
-                # and resumes through Claude Code's background tasks.
                 result["skills/usage-pacing/SKILL.md"] = REPO / "harnesses/claude-code/skills/usage-pacing/SKILL.md"
             elif harness == "codex":
                 # Every Codex skill is a directory link around a regular
@@ -76,6 +74,7 @@ def catalog(harness, components):
             else:
                 result["skills/teach/SKILL.md"] = REPO / "skills/teach/SKILL.md"
                 result["skills/whats-new"] = REPO / "harnesses/agy/skills/whats-new"
+                result["skills/usage-pacing"] = REPO / "harnesses/agy/skills/usage-pacing"
                 result["skills/convene"] = CONVENE_SKILL
                 result["skills/convene-ask"] = CONVENE_ASK_SKILL
         elif component == "profiles":

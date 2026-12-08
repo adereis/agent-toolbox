@@ -7,7 +7,9 @@ Integrations and skills for Google Antigravity (`agy`).
 | Component | Type | Destination | Documentation |
 |-----------|------|-------------|---------------|
 | `whats-new` | Skill | `skills/whats-new` | [Release digest skill](skills/whats-new/SKILL.md) |
+| `usage-pacing` | Skill | `skills/usage-pacing` | [Usage pacing skill](skills/usage-pacing/SKILL.md) |
 | `agy-whats-new.py` | Script | `scripts/agy-whats-new.py` | Below |
+| `agy-usage-pacing.py` | Script | `scripts/agy-usage-pacing.py` | Below |
 | `statusline.sh` | Setting | `~/.gemini/antigravity-cli/statusline.sh` | [Statusline](settings/README.md) |
 | `convene` | Command | `~/.local/bin/convene` | [Convene plugin](../claude-code/plugins/convene/README.md) |
 | `global-baseline.md` | Instruction module | `instructions/global-baseline.md` | Below |
@@ -87,3 +89,32 @@ python3 harnesses/agy/scripts/agy-whats-new.py --since 1.3.0 --through 1.4.2 --c
 * `--changelog FILE`: Reads an explicit changelog file instead of querying `agy changelog`.
 * `--offline`: Forbids executing subprocesses if a cached changelog exists.
 * `--json`: Machine-readable JSON output.
+
+## Usage pacing (`agy-usage-pacing.py`)
+
+Paces a long autonomous `agy` session against a quota group's 5-hour and weekly
+limits, behind the `/usage-pacing` skill (`disable-model-invocation: true`, so
+it costs no context until invoked).
+
+Rules:
+- At 50% of the 5-hour window, advise pacing: at most 3 subagents in parallel
+  until the reset. The weekly window has no 50% advisory.
+- At a pause line, pause autonomous work unless the user overrides: 95% on the
+  5-hour window; 95% on the weekly window, rising to 98% under 16 hours before
+  its reset and gone under 2 hours before it.
+- Two minutes after the pausing window releases, wake the session to resume.
+
+Unlike Claude Code's pacing script, `agy-usage-pacing.py` queries
+`agy usage --json` directly (no statusline sidecar cache) and selects a model
+quota group with `--group` (matched by group name, bucket prefix such as
+`gemini` or `3p`, or active model name). Inside `agy`'s sandbox, run it with
+`BypassSandbox: true`.
+
+```bash
+# Check both windows and see the watcher commands to arm
+python3 harnesses/agy/scripts/agy-usage-pacing.py --group gemini status
+
+# Watchers (run as background tasks; each exits once with one event)
+python3 harnesses/agy/scripts/agy-usage-pacing.py --group gemini alarm
+python3 harnesses/agy/scripts/agy-usage-pacing.py --group gemini wake
+```

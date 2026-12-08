@@ -416,9 +416,13 @@ class InstallerTests(unittest.TestCase):
         """Antigravity statusline installs beside settings.json, separate from ~/.gemini/config."""
         result, _, err = self.run_cli(
             "--harness", "agy", "--scope", "user", "--component", "settings",
-            "--component", "scripts", "--apply")
+            "--component", "scripts", "--component", "skills", "--apply")
         self.assertEqual((result, err), (0, ""))
         installed = self.root / ".gemini/antigravity-cli/statusline.sh"
         self.assertEqual(installed.resolve(), REPO / "harnesses/agy/settings/statusline.sh")
         self.assertFalse((self.root / ".gemini/config/statusline.sh").exists())
         self.assertTrue((self.root / ".gemini/config/scripts/agy-whats-new.py").is_symlink())
+        self.assertTrue((self.root / ".gemini/config/scripts/agy-usage-pacing.py").is_symlink())
+        self.assertEqual(
+            (self.root / ".gemini/config/skills/usage-pacing").resolve(),
+            REPO / "harnesses/agy/skills/usage-pacing")
