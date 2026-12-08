@@ -143,7 +143,9 @@ _fmt_clock() {
     def clean: val | gsub("[[:cntrl:]]+"; " ");
     def clamp_pct: if . < 0 then 0 elif . > 100 then 100 else . end;
     # Format quota buckets as unit-separator records joined by newlines, sorted
-    # with short windows (<= 24h) before weekly/longer buckets.
+    # with short windows (5h/hourly/session) before weekly/longer buckets.
+    # Unstarted buckets (0% used with no positive reset countdown, e.g. unused
+    # model groups whose reset_time is epoch 0) are omitted.
     def quota_list:
       (.quota // {})
       | if type != "object" then ""
@@ -153,13 +155,16 @@ _fmt_clock() {
           | map({
               key: (.key | clean),
               used: (((1 - .value.remaining_fraction) * 100) | round | clamp_pct),
-              reset_s: (if (.value.reset_in_seconds | type) == "number"
+              reset_s: (if (.value.reset_in_seconds | type) == "number" and .value.reset_in_seconds > 0
                         then (.value.reset_in_seconds | floor) else null end),
               disabled: (if .value.disabled == true then "1" else "" end),
-              short: (if (.value.reset_in_seconds | type) == "number"
+              short: (if (.key | test("(weekly|7d)$"; "i")) then false
+                      elif (.key | test("(5h|hourly|session)$"; "i")) then true
+                      elif (.value.reset_in_seconds | type) == "number" and .value.reset_in_seconds > 0
                       then (.value.reset_in_seconds <= 86400)
-                      else (.key | test("(5h|hourly|session)$"; "i")) end)
+                      else false end)
             })
+          | map(select(.used > 0 or .reset_s != null))
           | sort_by([(if .short then 0 else 1 end), (.reset_s // 999999999), .key])
           | map([.key, (.used | tostring), (if .reset_s != null then (.reset_s | tostring) else "" end), .disabled, (if .short then "1" else "" end)] | join("\u001f"))
           | join("\n")
@@ -262,20 +267,24 @@ cost_disp=""
 
 # ── Quota buckets ────────────────────────────────────────────────────
 # agy reports remaining_fraction; jq converted it to percent used so the
-# green→yellow→red scale matches Claude Code and Codex. Short windows (<=24h)
-# wear their local reset time (↻HH:MM) as the header; a lone weekly bucket
-# wears "week".
+# green→yellow→red scale matches Claude Code and Codex. Unstarted buckets
+# (0% used with reset_in_seconds <= 0) were already dropped. A lone short
+# window wears its local reset time (↻HH:MM) as the header; multiple short
+# windows prefix it with their group name. A lone weekly bucket wears "week".
 
 quota_hdrs=() quota_vals=() quota_clrs=()
 if [ -n "$quota_rows" ]; then
   now_epoch=$(date +%s)
+  short_count=0
   weekly_count=0
   q_keys=() q_useds=() q_resets=() q_disables=() q_shorts=()
   while IFS=$'\x1f' read -r qk qu qr qd qs; do
     [ -n "$qk" ] || continue
     q_keys+=("$qk") q_useds+=("$qu") q_resets+=("$qr") q_disables+=("$qd") q_shorts+=("$qs")
     qk_low=$(printf '%s' "$qk" | tr '[:upper:]' '[:lower:]')
-    if [ "$qs" != "1" ] && { [ "$qk_low" = "weekly" ] || [[ $qk_low == *-weekly ]]; }; then
+    if [ "$qs" = "1" ]; then
+      short_count=$(( short_count + 1 ))
+    elif [ "$qk_low" = "weekly" ] || [[ $qk_low == *-weekly ]]; then
       weekly_count=$(( weekly_count + 1 ))
     fi
   done <<< "$quota_rows"
@@ -284,9 +293,20 @@ if [ -n "$quota_rows" ]; then
     qk=${q_keys[i]} qu=${q_useds[i]} qr=${q_resets[i]} qd=${q_disables[i]} qs=${q_shorts[i]}
     qk_low=$(printf '%s' "$qk" | tr '[:upper:]' '[:lower:]')
     hdr="$qk_low"
-    if [ "$qs" = "1" ] && [[ $qr =~ ^[0-9]+$ ]]; then
+    if [ "$qs" = "1" ] && [[ $qr =~ ^[0-9]+$ ]] && (( qr > 0 )); then
       clock=$(_fmt_clock "$(( now_epoch + qr ))")
-      [ -n "$clock" ] && hdr="↻$clock"
+      if [ -n "$clock" ]; then
+        if [ "$short_count" -eq 1 ]; then
+          hdr="↻$clock"
+        else
+          prefix=${qk_low%-5h}; prefix=${prefix%-hourly}; prefix=${prefix%-session}
+          if [ -n "$prefix" ] && [ "$prefix" != "$qk_low" ]; then
+            hdr="${prefix}↻$clock"
+          else
+            hdr="↻$clock"
+          fi
+        fi
+      fi
     elif [ "$qk_low" = "weekly" ] || [[ $qk_low == *-weekly ]]; then
       if [ "$weekly_count" -eq 1 ]; then
         hdr="week"

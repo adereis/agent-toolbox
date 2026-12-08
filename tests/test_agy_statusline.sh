@@ -133,6 +133,23 @@ test_begin "dims disabled quota bucket"
 run_hook "$SCRIPT" '{"cwd":"/tmp/demo","quota":{"gemini-weekly":{"remaining_fraction":0.5,"reset_in_seconds":400000,"disabled":true}}}'
 assert_output_contains $'\033\[2m50%'
 
+test_begin "omits unstarted quota buckets with 0% used and non-positive reset_in_seconds"
+run_hook "$SCRIPT" '{"cwd":"/tmp/demo","quota":{"gemini-weekly":{"remaining_fraction":0.71,"reset_in_seconds":396000},"gemini-5h":{"remaining_fraction":0.94,"reset_in_seconds":480},"3p-weekly":{"remaining_fraction":1,"reset_in_seconds":0},"3p-5h":{"remaining_fraction":1,"reset_in_seconds":0}}}'
+assert_output_contains '↻[0-9][0-9]:[0-9][0-9].*week'
+assert_output_contains '6%.*29%'
+assert_output_lacks '0%'
+assert_output_lacks '3p'
+
+test_begin "keeps weekly bucket as week even with less than 24h left before reset"
+run_hook "$SCRIPT" '{"cwd":"/tmp/demo","quota":{"gemini-weekly":{"remaining_fraction":0.2,"reset_in_seconds":43200},"gemini-5h":{"remaining_fraction":0.9,"reset_in_seconds":3600}}}'
+assert_output_contains '↻[0-9][0-9]:[0-9][0-9].*week'
+assert_output_contains '10%.*80%'
+
+test_begin "prefixes multiple active short buckets with their group name"
+run_hook "$SCRIPT" '{"cwd":"/tmp/demo","quota":{"gemini-5h":{"remaining_fraction":0.94,"reset_in_seconds":480},"3p-5h":{"remaining_fraction":0.88,"reset_in_seconds":7200}}}'
+assert_output_contains 'gemini↻[0-9][0-9]:[0-9][0-9].*3p↻[0-9][0-9]:[0-9][0-9]'
+assert_output_contains '6%.*12%'
+
 test_begin "shows cycle_mode and sandbox only when active"
 run_hook "$SCRIPT" '{"cwd":"/tmp/demo","cycle_mode":"plan","sandbox":{"enabled":true}}'
 assert_output_contains "cycle"

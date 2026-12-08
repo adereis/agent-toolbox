@@ -25,7 +25,7 @@ The ASCII `@18:30` represents the reset-time header; the terminal uses a clock-a
 | `effort` | Magenta (dim→bold) | Reasoning effort level (`low` dim, `medium`/`high`/`xhigh` normal, `max` bold) from `.model.effort` |
 | `context` | Green→Yellow→Red | Context window fill (`context_window.used_percentage`), rounded to whole percent |
 | `cost` | Cyan | Estimated session spend (`cost.total_usd`) formatted to cents |
-| `↻HH:MM` / `week` / *bucket* | Green→Yellow→Red | Account quota buckets from `.quota`, converted from `remaining_fraction` to **percent used** to match Claude Code and Codex. Short windows (≤24h) wear their local reset time (`↻HH:MM`) and sort first; a single weekly bucket wears `week`, while multiple weekly buckets use their prefix. Disabled buckets render dim |
+| `↻HH:MM` / `week` / *bucket* | Green→Yellow→Red | Account quota buckets from `.quota`, converted from `remaining_fraction` to **percent used** to match Claude Code and Codex. Unstarted buckets (0% used with no positive `reset_in_seconds`, e.g. unused model groups) are omitted. A lone short window (`-5h`, `-hourly`, `-session`) wears its local reset time (`↻HH:MM`) and sorts first (multiple short windows prefix their group name); a lone weekly bucket wears `week`, while multiple weekly buckets use their prefix. Disabled buckets render dim |
 | `cycle` | Yellow / Cyan | Active Shift+Tab mode (`auto`, `plan`, `accept-edits`), omitted in default mode |
 | `sandbox` | Cyan | `on` when `sandbox.enabled` is true; omitted otherwise |
 | `profile` | Cyan / Dim | Account tier from `.plan_tier` (lowercased), or dim `api` when `GEMINI_API_KEY` / `GOOGLE_API_KEY` is set |
