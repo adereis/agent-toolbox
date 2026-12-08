@@ -174,6 +174,7 @@ Claude Code ──stdin──► statusline.sh ──► quota, week           (
                             │
                             ├─ reads ──► ~/.claude/statusline-usage.json   (this script, refreshed on a timer)
                             │            ~/.claude.json                    (Claude Code's copy, whichever is newer)
+                            │            (both inside $CLAUDE_CONFIG_DIR when it is set)
                             └─ spawns ─► statusline-usage.sh ──► GET /api/oauth/usage
 ```
 
@@ -198,12 +199,12 @@ statusline-usage.sh --path     # print the snapshot path
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `CLAUDE_USAGE_CACHE` | `~/.claude/statusline-usage.json` | Snapshot path |
+| `CLAUDE_USAGE_CACHE` | `${CLAUDE_CONFIG_DIR:-~/.claude}/statusline-usage.json` | Snapshot path. It sits beside the login it is fetched with, so config directories signed into different accounts never share one |
 | `CLAUDE_USAGE_TTL` | `300` | Seconds between refreshes (matches Claude Code's own throttle on this endpoint) |
 | `CLAUDE_USAGE_STALE_AFTER` | `900` | Seconds before the status line marks a value stale |
 | `CLAUDE_USAGE_CREDS` | `${CLAUDE_CONFIG_DIR:-~/.claude}/.credentials.json` | OAuth credentials |
 | `CLAUDE_USAGE_API` | `https://api.anthropic.com` | API base |
-| `CLAUDE_USAGE_FALLBACK` | `~/.claude.json` | Claude Code's own usage cache |
+| `CLAUDE_USAGE_FALLBACK` | `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json` | Claude Code's own usage cache, where Claude Code keeps it |
 | `CLAUDE_USAGE_REFRESH` | sibling `statusline-usage.sh` | Refresher the status line spawns |
 
 **Caveat:** `/api/oauth/usage` is an internal endpoint, not a documented API. It is the same call `/usage` makes, but its response shape can change between Claude Code releases. If a per-model column disappears, run `statusline-usage.sh --status` to see what the endpoint is actually returning.

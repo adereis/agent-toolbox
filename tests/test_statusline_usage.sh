@@ -73,6 +73,14 @@ test_begin "--path reports the configured snapshot location"
 run_script "$SCRIPT" --path
 assert_output_contains "$WORK/snap.json"
 
+test_begin "the default snapshot sits in CLAUDE_CONFIG_DIR beside its login"
+CLAUDE_USAGE_CACHE= CLAUDE_CONFIG_DIR="$WORK/other-config" run_script "$SCRIPT" --path
+assert_output_contains "$WORK/other-config/statusline-usage.json"
+
+test_begin "the default snapshot sits in ~/.claude without CLAUDE_CONFIG_DIR"
+CLAUDE_USAGE_CACHE= CLAUDE_CONFIG_DIR= HOME="$WORK/home" run_script "$SCRIPT" --path
+assert_output_contains "$WORK/home/.claude/statusline-usage.json"
+
 test_begin "does nothing without OAuth credentials"
 reset
 rm -f "$CLAUDE_USAGE_CREDS"

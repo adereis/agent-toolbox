@@ -20,7 +20,9 @@
 # callers across sessions.
 #
 # Environment:
-#   CLAUDE_USAGE_CACHE   snapshot path       (default ~/.claude/statusline-usage.json)
+#   CLAUDE_USAGE_CACHE   snapshot path       (default statusline-usage.json in
+#                        ${CLAUDE_CONFIG_DIR:-~/.claude}, beside the login it
+#                        is fetched with, so two config dirs never share one)
 #   CLAUDE_USAGE_TTL     seconds between refreshes (default 300 — matches Claude
 #                        Code's own write throttle on the same endpoint)
 #   CLAUDE_USAGE_CREDS   credentials path    (default ~/.claude/.credentials.json)
@@ -32,7 +34,7 @@
 set -u
 umask 077
 
-CACHE="${CLAUDE_USAGE_CACHE:-$HOME/.claude/statusline-usage.json}"
+CACHE="${CLAUDE_USAGE_CACHE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-usage.json}"
 TTL="${CLAUDE_USAGE_TTL:-300}"
 CREDS="${CLAUDE_USAGE_CREDS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json}"
 API="${CLAUDE_USAGE_API:-https://api.anthropic.com}"

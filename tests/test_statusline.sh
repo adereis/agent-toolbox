@@ -311,6 +311,29 @@ CLAUDE_USAGE_CACHE="$FIXTURES/old.json"       # ours is 2h old, Claude Code's is
 run_hook "$SCRIPT" "$WEEK_IN"
 assert_output_lacks '·2h'
 
+# Both snapshots belong to the login in the config directory. A second config
+# directory signed into another account reads its own, never the default's.
+test_begin "reads the snapshot from CLAUDE_CONFIG_DIR"
+mkdir -p "$FIXTURES/config-a" "$FIXTURES/config-b" "$FIXTURES/home-empty"
+snapshot 60 "$FIXTURES/config-a/statusline-usage.json"
+CLAUDE_USAGE_CACHE= CLAUDE_USAGE_FALLBACK="$FIXTURES/absent.json" HOME="$FIXTURES/home-empty" \
+    CLAUDE_CONFIG_DIR="$FIXTURES/config-a" run_hook "$SCRIPT" "$WEEK_IN"
+assert_output_contains "fable"
+
+test_begin "reads Claude Code's copy from CLAUDE_CONFIG_DIR"
+snapshot 60 "$FIXTURES/config-b/.claude.json" wrap
+CLAUDE_USAGE_CACHE="$FIXTURES/absent.json" CLAUDE_USAGE_FALLBACK= HOME="$FIXTURES/home-empty" \
+    CLAUDE_CONFIG_DIR="$FIXTURES/config-b" run_hook "$SCRIPT" "$WEEK_IN"
+assert_output_contains "fable"
+
+test_begin "ignores the default config directory's snapshots"
+mkdir -p "$FIXTURES/home/.claude" "$FIXTURES/config-empty"
+snapshot 60 "$FIXTURES/home/.claude/statusline-usage.json"
+snapshot 60 "$FIXTURES/home/.claude.json" wrap
+CLAUDE_USAGE_CACHE= CLAUDE_USAGE_FALLBACK= HOME="$FIXTURES/home" \
+    CLAUDE_CONFIG_DIR="$FIXTURES/config-empty" run_hook "$SCRIPT" "$WEEK_IN"
+assert_output_lacks "fable"
+
 # The snapshot is fetched with the login's OAuth token, so its buckets describe
 # the subscription account. A session on another backend shows neither the
 # columns nor a refresh attempt: the login stays on disk after the switch, and

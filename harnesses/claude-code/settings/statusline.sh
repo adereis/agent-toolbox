@@ -724,8 +724,14 @@ fi
 # set in the profile section); a sibling session still on the subscription
 # keeps the snapshot fresh on its own ticks.
 
-USAGE_CACHE="${CLAUDE_USAGE_CACHE:-$HOME/.claude/statusline-usage.json}"
-USAGE_FALLBACK="${CLAUDE_USAGE_FALLBACK:-$HOME/.claude.json}"
+# Both snapshots belong to the login in the config directory, so both follow
+# CLAUDE_CONFIG_DIR: a second config directory signed into another account
+# must not read, or refresh into, the first one's numbers. Claude Code keeps
+# its own .claude.json inside CLAUDE_CONFIG_DIR when that is set, and in the
+# home directory otherwise.
+USAGE_CACHE="${CLAUDE_USAGE_CACHE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-usage.json}"
+USAGE_FALLBACK="${CLAUDE_USAGE_FALLBACK:-${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}}"
+USAGE_FALLBACK="${USAGE_FALLBACK:-$HOME/.claude.json}"
 USAGE_REFRESH="${CLAUDE_USAGE_REFRESH:-$(dirname "$0")/statusline-usage.sh}"
 USAGE_TTL="${CLAUDE_USAGE_TTL:-300}"
 USAGE_STALE_AFTER="${CLAUDE_USAGE_STALE_AFTER:-900}"
