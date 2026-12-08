@@ -30,6 +30,16 @@ the skill asks for the whole question as its argument. It also advances the
 baseline just before returning the report rather than after it is read;
 `--since` the version the report names brings that digest back.
 
+The `usage-pacing` skill is Claude Code only and typed on request
+(`/usage-pacing`, `/usage-pacing off`); the model cannot invoke it, so it
+costs no context until used. It turns a long autonomous run into one that
+paces itself against the subscription's 5-hour and weekly limits, pauses
+near a limit, and wakes itself two minutes after the reset. Only the main
+session paces; its sub-agents work without the skill's interference. The policy lives in its
+`SKILL.md`; the thresholds and timers live in
+[`claude-code-usage-pacing.py`](scripts/README.md#claude-code-usage-pacingpy),
+so it needs the `scripts` and `settings` components installed with it.
+
 Plugins under `plugins/` are installed with Claude Code's own plugin
 commands, not with the installer; the repository root is a local
 marketplace. See the [installation notes](../../docs/installation.md#plugins).

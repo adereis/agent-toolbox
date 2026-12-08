@@ -69,6 +69,7 @@ session.
 | Statusline, agent panel rows, and quota display | Claude Code | [Settings](harnesses/claude-code/settings/README.md) |
 | Two-row columnar statusline and quota display | Antigravity (`agy`) | [Settings](harnesses/agy/settings/README.md) |
 | Hooks | Claude Code | [Hooks](harnesses/claude-code/hooks/README.md) |
+| Usage pacing: advise at 50% of the 5-hour limit, pause near a limit, resume after the reset | Claude Code on a subscription | [Utilities](harnesses/claude-code/scripts/README.md#claude-code-usage-pacingpy) |
 | Teaching skill | Claude Code, Codex, Antigravity | [Shared workflow](skills/teach/SKILL.md) |
 | Release digest skill | Claude Code, Codex, Antigravity | [Shared workflow](skills/whats-new/SKILL.md) |
 | Baseline adoption, review, and browser verification prompts | Any harness accepting text prompts | [Prompts](prompts/README.md) |

@@ -155,6 +155,61 @@ then advancing the baseline past it would lose those releases for good.
 five entries, so an earlier digest can be re-read with `--since`. Only
 `--commit` moves it, and only for a window report.
 
+## claude-code-usage-pacing.py
+
+Paces a session against the plan's 5-hour and weekly usage limits. The
+`/usage-pacing` skill drives it; you rarely run it by hand. It applies three
+fixed lines:
+
+| Line | Window | What the session does |
+|------|--------|-----------------------|
+| 50% | 5-hour only | Paces itself: at most 3 sub-agents in parallel until the reset |
+| 95% | 5-hour; weekly with 16h or more left | Pauses autonomous work, unless you tell it to keep going |
+| 98% | weekly with less than 16h left | Pauses, as above |
+| none | weekly with less than 2h left | Never pauses for the weekly window |
+| release + 2 min | the one that paused | Resumes on its own |
+
+A window releases its pause at its reset. A weekly pause can release
+earlier, when the line rises above the usage. For example, a pause at 96%
+with 20 hours left lifts 16 hours before the reset. A limit actually hit
+(100%) still holds until the reset.
+
+Only the main session paces. Sub-agents are never told about usage, and
+the main session controls them by how many it starts and by stopping them
+at a pause.
+
+```bash
+# Where both windows stand, the verdict, and the watchers to arm
+python3 harnesses/claude-code/scripts/claude-code-usage-pacing.py status
+```
+
+`alarm` and `wake` are watchers. Each one runs as a background task and
+exits once, printing one event (`PACE`, `PAUSE`, `STALE`, or `RESUME`) and
+the exact command that re-arms it. Claude Code wakes the session when a
+background task exits, and that is the whole resume mechanism. The wake is
+armed from the start because a session already blocked by a limit cannot
+arm anything. A limit hit outright, before the 95% reading arrives, is
+covered the same way. Nothing is stored between runs: what an event already
+reported travels in the re-arm command's arguments.
+
+**Data.** It reads the snapshot `statusline-usage.sh` writes (see
+[settings](../settings/README.md)) and refreshes it through that script, so
+it works with or without a status line. The script's 5-minute refresh limit
+holds here too, so a reading can be up to five minutes old. The snapshot is
+account-wide, as the limits are, so other sessions' usage counts. That
+refresher must be installed (the `settings` component); the utility finds it
+beside itself in the checkout, then at `~/.claude/statusline-usage.sh`, and
+`CLAUDE_USAGE_REFRESH` overrides both.
+
+**Subscription only.** A session on an API key, a gateway, a setup token,
+`ANTHROPIC_PROFILE`, or a cloud backend has no plan windows. The utility
+refuses it with exit status 2 and names the setting that gave it away,
+following the precedence `statusline.sh` uses.
+
+`--margin SECONDS` changes the two minutes after a reset; `--poll SECONDS`
+changes the one-minute check interval. Linux is tested; the utility is
+portable Python and uses no platform-specific calls.
+
 ## claude-memory-sync — Memory Portability
 
 Syncs Claude Code memories between machines through a portable directory,

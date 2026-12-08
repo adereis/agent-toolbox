@@ -49,6 +49,8 @@ class InstallerTests(unittest.TestCase):
         for target in (claude, codex):
             self.assertEqual((target / "skills/whats-new/references/workflow.md").resolve(), REPO / "skills/whats-new/SKILL.md")
             self.assertTrue((target / "skills/whats-new/SKILL.md").is_file())
+        self.assertTrue((claude / "skills/usage-pacing/SKILL.md").is_file())
+        self.assertFalse((codex / "skills/usage-pacing").exists())
         self.assertFalse((codex / "settings.json").exists())
         self.assertFalse((claude / "settings.json").exists())
 
