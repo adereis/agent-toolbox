@@ -167,7 +167,8 @@ if os.path.isdir("repo") and scenario == "commit-repo":
     # as agents often do. No identity is passed: a seat's private home has
     # none, so the commit relies on the one its clone was given.
     import subprocess
-    with open(os.path.join("repo", "COMMITTED.md"), "w") as handle:
+    # Appended, so a follow-up has something new to commit.
+    with open(os.path.join("repo", "COMMITTED.md"), "a") as handle:
         handle.write("committed by the seat\n")
     for step in (["add", "-A"], ["commit", "-q", "-m", "seat commit"]):
         subprocess.run(["git", "-C", "repo", *step], capture_output=True)

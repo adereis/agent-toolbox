@@ -299,6 +299,14 @@ def _start_text(plan, seat, common, private):
             text += ("Their checkouts are not available to you, by design: the changes.patch "
                      "under each post is the record of what that seat changed, committed work "
                      "included.\n\n")
+    elif plan["kind"] == "ask" and seat["scope"] == "clone":
+        # A delegated task, not a question: told it was asked for an answer,
+        # a seat with a checkout of its own may describe the change rather
+        # than make it.
+        text += ("Another coding agent, working with its user on the project below, is "
+                 "delegating the task that follows to you. Carry it out in your checkout of "
+                 "the repository. It will read your final message and your commits, and may "
+                 "follow up in this same conversation.\n\n")
     elif plan["kind"] == "ask":
         # Told it was "one of 1 people in a room", a seat answers as if to a
         # meeting. An ask has one reader, who wants this seat's own view.
@@ -323,7 +331,8 @@ def _start_text(plan, seat, common, private):
     else:
         text += (f"You are one of {others + 1} people given the same brief. You work on your "
                  "own; you will not see what the others write.\n\n")
-    heading = "Question" if plan["kind"] == "ask" else "Brief"
+    heading = ("Brief" if plan["kind"] != "ask"
+               else "Task" if seat["scope"] == "clone" else "Question")
     text += f"# {heading}\n\n" + plan["brief"]["text"].strip() + "\n\n"
     reads = staging.listing(common + private)
     if reads:
@@ -335,11 +344,17 @@ def _start_text(plan, seat, common, private):
         # Untracked files ship too, so a seat must hear that its build output
         # does: live seats left __pycache__/ behind, and reviewers and judges
         # then blamed them for committing bytecode they never added.
-        text += ("A checkout of the repository is at repo/ in your working directory. It is "
-                 "yours to edit, build, test and commit in; everything you change there is "
-                 "collected with your post as a patch against where you started, committed "
-                 "or not. Files git does not ignore are collected too, build output and "
-                 "caches included, so delete any you do not mean to submit.\n\n")
+        # Commits are what lands as a branch, so a seat must hear to make
+        # them: one that left its work uncommitted delivered an empty branch.
+        text += ("A checkout of the repository is at repo/ in your working directory, "
+                 "detached at the commit you start from, with a git identity already set; "
+                 "do not change it. It is yours to edit, build, test and commit in. Commit "
+                 "your work as this project's conventions say: your commits are what can be "
+                 "landed in the project as a branch, and work you leave uncommitted is not "
+                 "on it. Everything you change, committed or not, is also collected with "
+                 "your post as a patch against where you started. Files git does not "
+                 "ignore are collected too, build output and caches included, so delete "
+                 "any you do not mean to submit.\n\n")
     if plan.get("instrument") and seat["visibility"] != "sealed" and seat["id"] != synthesizer:
         # The judge and the synthesizer are told what to produce by their own
         # phase's instruction; the others' instrument would ask them to do
@@ -470,9 +485,6 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
         if "scope" not in supplied:
             # The project the question is about, when there is one to show.
             defaults["scope"] = "repo" if runs.is_checkout(project_root) else "none"
-        if supplied.get("scope", defaults["scope"]) == "clone":
-            raise ValueError("an ask reads the repository at most; use a room or a fanout for "
-                             "a seat that changes it")
     if kind == "fanout":
         # Blind by construction: the seats never see each other, each gets
         # its own checkout, and the operator reads the results sealed.
@@ -589,8 +601,18 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
             if phase.get("seats") not in alone:
                 phase["deliverable"] = "report.md"
     _check_deliverables(phases, seats)
+    author, author_source, base_dirty = workspace.IDENTITY, None, None
     if any(s["scope"] == "clone" for s in seats):
+        if not runs.is_checkout(project_root):
+            raise ValueError(f"a clone seat needs a git repository to clone, and {project_root} "
+                             "is not the top of a git checkout; run from inside one, or pass "
+                             "--project DIR")
         base = workspace.base_commit(project_root)
+        # The seat starts from the last commit, as a subagent's worktree
+        # does; work the operator has not committed never reaches it, and
+        # whoever reads its answer should know that it did not.
+        base_dirty = workspace.is_dirty(project_root)
+        author, author_source = workspace.identity(project_root)
     else:
         base = None
 
@@ -621,7 +643,8 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
         "project_root": str(project_root), "plan_source": str(plan_source),
         "rounds": rounds, "jobs": jobs, "per_harness": per_harness,
         "phases": phases, "synthesis": synthesis, "judgment": judgment,
-        "post_length": post_length, "base_commit": base,
+        "post_length": post_length, "base_commit": base, "base_dirty": base_dirty,
+        "commit_identity": author_source,
         "brief": {"text": brief, "sha256": digest_text(brief)},
         "instrument": instrument, "delta": delta,
         "materials": [{k: v for k, v in m.items() if k != "content"} for m in common],
@@ -641,7 +664,7 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
         for sub in ("outbox", "board"):
             (work / sub).mkdir(parents=True)
         if seat["scope"] == "clone":
-            workspace.create(project_root, work, base)
+            workspace.create(project_root, work, base, author)
         staged = staging.stage(common + private, work / "materials")
         seat["materials"] = [m for m in staged if m["path"] not in {c["path"] for c in common}]
         seat["reads"] = [m["path"] for m in staged]

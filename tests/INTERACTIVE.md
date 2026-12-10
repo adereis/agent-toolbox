@@ -211,8 +211,11 @@ luna)`, and needs no pin. The drafter's `changes.patch` appears under
 committed and the uncommitted files. Its `work/drafter/repo`, under the
 path on the `environment:` line of `convene status` (in `~/.cache`, not
 beside the records in `~/.local/state`), is a clone with its own `.git`
-directory, no remote and a `convene seat` commit; `git -C <project>
-worktree list` never shows it, and the operator's checkout has no changes.
+directory, no remote and a commit by the repository's configured author
+(`convene seat` when its git config names none); `git -C <project>
+worktree list` never shows it, and the operator's checkout has no changes;
+its only new ref is the branch `convene/NAME`, which `run` printed and
+which holds the drafter's commit.
 `bin/convene prune NAME` removes that environment whole, and `status`
 then reads `environment: gone (it was pruned)`.
 
@@ -498,3 +501,33 @@ token, `settings.json` and Codex `config.toml` were unchanged. The first
 `convene doctor --live agy` refused both turns, because it asked agy for
 no tools; after the fix both turns answered.
 
+
+## IT-17: Convene delegated task lands a branch
+
+**Prerequisites:** as IT-16, in a scratch git repository with a test
+suite, `user.name` and `user.email` set in its git config, and a
+committed `AGENTS.md` that asks for an `Assisted-by` trailer. One cheap
+seat per harness (`codex/luna`, `agy/hydrogen`, `claude/haiku`), each a
+short turn plus one follow-up.
+
+**Delegate:** `convene ask HARNESS --clone --context project "Add a test
+for <function> and commit it."` from the scratch repository, enforced
+tier. Expected: the seat commits in its clone (for Codex, its
+`launch.json` names `<workspace>/repo/.git` among the writable roots,
+because `workspace-write` otherwise mounts `.git` read-only and the
+commit fails); the result prints `branch: convene/NAME created <sha>, 1
+commit(s) on <base>` and exits 0; `git log <base>..convene/NAME` in the
+scratch repository shows the commit authored by the repository's
+configured user, with the trailer the seat wrote; the operator's HEAD,
+current branch and working tree are unchanged.
+
+**Follow-up:** `convene ask --to NAME "Also cover <edge case>."` moves the
+branch on (`branch: convene/NAME moved … (was <sha>)`). Then
+`git checkout convene/NAME`, follow up once more, and confirm the ask
+exits 1 naming `convene land NAME --branch NAME`, with the checked-out
+branch and its files untouched; `convene land NAME --branch other`
+lands the same commits as `other`.
+
+**Fanout:** a two-seat fanout whose brief asks for a committed change. After `run`, `git branch --list 'convene/*'` is empty;
+`convene land NAME --seat SEAT` refuses naming `convene seal`; after
+seal, judgment and unseal it creates `convene/NAME/SEAT`.

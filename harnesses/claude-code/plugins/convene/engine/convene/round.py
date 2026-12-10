@@ -20,8 +20,8 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from convene import (board, harnesses, hostpaths, isolation, observe, platform, quota, runs, seal,
-                     sessions, workspace)
+from convene import (board, harnesses, hostpaths, isolation, landing, observe, platform, quota,
+                     runs, seal, sessions, workspace)
 from convene.storage import digest, event, hashes, lock, read, trail, write, write_text
 
 
@@ -50,7 +50,8 @@ def turn_prompt(root, plan, seat, n, *, cold=False):
     start = (runs.seat_work(root, plan, name) / "START.md").read_text(encoding="utf-8")
     if plan["kind"] == "ask":
         return _ask_prompt(root, start, n, cold=cold,
-                           deliverable=board.deliverable(plan, n, root))
+                           deliverable=board.deliverable(plan, n, root),
+                           task=seat["scope"] == "clone")
     first = next((r for r in range(1, n + 1) if name in board.acting(plan, r)), n)
     if n == 1:
         text = start + "\nNobody has posted yet. Post now."
@@ -100,7 +101,7 @@ def turn_prompt(root, plan, seat, n, *, cold=False):
     return text + "\n"
 
 
-def _ask_prompt(root, start, n, *, cold, deliverable=None):
+def _ask_prompt(root, start, n, *, cold, deliverable=None, task=False):
     """An ask's turn: the question, then each follow-up as the asker wrote it.
 
     A follow-up is the chair note `convene ask --to` filed for its round,
@@ -113,7 +114,9 @@ def _ask_prompt(root, start, n, *, cold, deliverable=None):
              "Your final message is a brief note describing what you produced.\n"
              if deliverable else "")
     if n == 1:
-        return start + extra + "\nAnswer now.\n"
+        go = ("Carry it out now and commit your work; your final message tells the asker "
+              "what you did." if task else "Answer now.")
+        return start + extra + f"\n{go}\n"
     note = board.chair_note(root, n)
     if not note:
         raise RuntimeError(f"round {n} of an ask has no follow-up on file; "
@@ -150,9 +153,14 @@ def open_round(root, plan, n):
 
 
 def _promote(root, plan, n):
-    """Publish round `n`, then file a judge's post as the judgment it is."""
+    """Publish round `n`, file a judge's post as the judgment it is, and land commits.
+
+    Landing comes last, after the board is whole: a branch that refuses to
+    move is reported on the round, never a reason to leave it unpublished.
+    """
     published = board.promote(root, n)
     seal.file_judgment(root, plan, n)
+    published["landed"] = landing.after_round(root, plan, n)
     return published
 
 

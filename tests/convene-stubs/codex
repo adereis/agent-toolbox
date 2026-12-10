@@ -104,6 +104,26 @@ if not had_auth:
     print("error: not logged in; run `codex login`", file=sys.stderr)
     sys.exit(1)
 
+def seat_commits(scenario):
+    """`commit-repo` commits and leaves more work uncommitted, as agents often
+    do; `commit-only` leaves nothing behind. Each call adds a line, so a
+    follow-up has something new to commit. No identity is passed: the commit
+    relies on the one the seat's clone was given."""
+    import subprocess
+    if scenario not in ("commit-repo", "commit-only"):
+        return
+    # Started in its workspace (blind) or in the clone itself (project, full).
+    repo = "repo" if os.path.isdir("repo") else "." if os.path.basename(os.getcwd()) == "repo" else None
+    if repo is None:
+        return
+    with open(os.path.join(repo, "COMMITTED.md"), "a") as handle:
+        handle.write("committed by the seat\n")
+    for step in (["add", "-A"], ["commit", "-q", "-m", "seat commit"]):
+        subprocess.run(["git", "-C", repo, *step], capture_output=True)
+    if scenario == "commit-repo":
+        with open(os.path.join(repo, "app.py"), "a") as handle:
+            handle.write("# edited by the stub seat\n")
+
 def emit(row):
     sys.stdout.write(json.dumps(row) + "\n")
     sys.stdout.flush()
@@ -155,6 +175,12 @@ if asked and sandbox == "workspace-write":
     else:
         with open(target, "w") as made:
             made.write(f"Deliverable {asked.group(1)} from codex.\n")
+# A read-only sandbox refuses every write, and workspace-write mounts every
+# .git read-only unless that .git is a writable root of its own, so only
+# such a seat commits; a stub that committed anyway would hide either.
+roots = json.loads(given.get("sandbox_workspace_write.writable_roots") or "[]")
+if sandbox == "workspace-write" and any(r.endswith("/repo/.git") for r in roots):
+    seat_commits(scenario)
 if scenario == "canary":
     text = f"HOME={os.environ.get('HOME')} CWD={os.getcwd()} SANDBOX={sandbox}"
 emit({"type": "item.completed", "item": {"type": "agent_message", "text": text}})

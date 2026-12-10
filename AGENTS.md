@@ -226,17 +226,36 @@ ignore `config.toml` as the seat does, so an unjailed seat that ignores it
 is inventoried against a view of its home without that file.
 
 A `clone` seat gets a private `git clone --local` of the operator's
-repository, not a linked worktree, with its origin removed and a generic
-git identity. Linked worktrees share the operator's `.git`: the jail had
-to bind its object store read-only, so no seat could commit, and on
-private-home one seat's `git log --all` showed every other seat's
-commits. A seat's repository lives wholly inside its workspace; do not go
-back to binding the operator's `.git` to give a seat one.
+repository, not a linked worktree, with its origin removed and the
+operator's git identity (the generic one when the repository's config
+names none, which the result says). Linked worktrees share the operator's
+`.git`: the jail had to bind its object store read-only, so no seat could
+commit, and on private-home one seat's `git log --all` showed every other
+seat's commits. A seat's repository lives wholly inside its workspace; do
+not go back to binding the operator's `.git` to give a seat one.
+
+A clone seat's commits come back the way a subagent's worktree branch
+does, through `landing.py` alone. Promotion records them as a bundle
+beside the seat's receipt (a record, so it survives `prune`), and a run
+with no blind seat lands every round as `convene/<run>` or
+`convene/<run>/<seat>` in the operator's repository. Landing unbundles
+(never `fetch`, whose `FETCH_HEAD` concurrent runs would share), and
+moves a branch only with a conditional `update-ref` while it still holds
+the run's last landing and no worktree has it checked out. It never
+merges, checks out or pushes. A blind run never lands by itself: a
+branch named after a seat is the identity key, and a judge with
+`scope = "repo"` would find it; `convene land` waits for `unseal`. A
+refused landing never unpublishes a round; it is a trail event and a
+`!` line naming `--branch`. Codex's `workspace-write` mounts every
+`.git` under a writable root read-only, so a Codex clone seat names its
+clone's `.git` as a writable root of its own; without it the seat edits
+but never commits.
 
 A fanout's judge seat sees copies of the sealed letters and nothing else
 of the run. It never gets the key or `seal.json`, and never the board,
 which names every seat. It may read the repository (`scope = "repo"`), because
-the attempts' clones leave no trace there. Only the enforced tier makes
+the attempts' clones leave no trace there until `unseal` lets the
+operator land one. Only the enforced tier makes
 that blindness more than the judge's good behaviour, so every other
 tier's receipt says `judging is advisory`. Seats the engine appends to act
 alone, the judge and the synthesizer, deliver through their post rather
@@ -278,7 +297,10 @@ only for seats under the enforced tier.
 
 An ask (`convene ask`, `ask.py`) is a run of kind `ask`: one seat, built
 from the command line through `plan.freeze` rather than a plan file, and
-played one round per message. A follow-up is the next round's chair note,
+played one round per message. `--clone` makes it a delegated task: the
+seat takes `scope = "clone"` and write tools, is told it carries out a
+task and commits it, and its commits land after each round, so a failed
+landing exits 1 as a missing `--out` file does. A follow-up is the next round's chair note,
 filed under the run lock with the budget raised by one, and the seat
 resumes its own session, so the served-model pin and every receipt rule
 apply unchanged. Keep it one seat with no phases, judge or synthesizer; a plan that wants

@@ -1,6 +1,6 @@
 ---
 name: ask
-description: "Ask another model's own CLI session a question or generate/inspect an image, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\", fable, sonnet, haiku), Antigravity (\"ask agy\", \"ask gemini\", neon, carbon, hydrogen). Use when the user names one of those to ask, consult, get a second opinion, inspect an image, generate an image, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
+description: "Ask another model's own CLI session a question, delegate a coding task to it, or generate/inspect an image, as you would a subagent: Codex (\"ask codex sol\", terra, luna), Claude (\"ask opus\", fable, sonnet, haiku), Antigravity (\"ask agy\", \"ask gemini\", neon, carbon, hydrogen). Use when the user names one of those to ask, consult, get a second opinion, have it implement or fix something (it commits in its own clone and hands back a branch), inspect an image, generate an image, or follow up with. Runs `convene ask`, an isolated native session with a receipt."
 ---
 
 # Ask another model
@@ -10,7 +10,9 @@ independent native session (`codex exec`, `claude -p` or `agy`), gives it
 your question, and prints its answer. You choose how much context it
 carries on every ask, from the question alone to the operator's whole
 setup. The seat can search the web and reads the repository read-only.
-A receipt says which model
+With `--clone` it instead works on a task in its own clone of the
+repository and hands its commits back as a branch, the way a subagent in
+a worktree does. A receipt says which model
 was actually served and how the seat was isolated. Follow-ups resume the
 same session, so the seat remembers the conversation.
 
@@ -74,7 +76,8 @@ because a seat handed your hypothesis tends to confirm it.
 
 The seat runs at the project's git top level and can read the working
 tree, uncommitted changes included. Outside a git checkout it gets no
-files at all.
+files at all. A `--clone` seat is the exception: it works in its own
+clone, made from the last commit.
 
 The seat cannot see anything else on this machine: not `~/tmp`, not a
 scratchpad, not another project. Stage every outside file it needs with
@@ -108,10 +111,11 @@ Several asks to different harnesses can run at once.
 
 Options go before or after the seat:
 - `--no-repo` withholds the repository.
+- `--clone` delegates a task in the seat's own clone; see below.
 - `--persona ID` swaps the default `consultant` for a reviewer from
   `convene personas`.
 - `--tools none|read|write` sets the tool set. The default is
-  `read` (or `write` when `--out` is passed).
+  `read` (or `write` when `--out` or `--clone` is passed).
 - `--file PATH` (repeatable) stages a file (such as an image or note
   outside the checkout) under `materials/` for the seat to read.
 - `--out PATH` asks the seat to write `outbox/<filename>`, archives it on
@@ -123,6 +127,51 @@ Options go before or after the seat:
   built-in image generator). Pair with `--out PATH` so the generated
   image is copied back to a path you choose.
 - `--effort LEVEL` passes the harness's own effort level.
+
+## Delegating a coding task
+
+`--clone` turns the ask into a delegated task, the counterpart of a
+subagent that works in a git worktree:
+
+```bash
+convene ask codex/sol --clone --context project \
+  "Add unit tests for parse() in src/parse.py covering empty and malformed input. Run the suite before committing."
+```
+
+The seat gets a private clone of the repository, detached at the last
+commit, with write tools and the operator's git identity, and is told to
+commit its work following the project's conventions. It never sees
+uncommitted changes in the operator's checkout: commit what it needs
+first, or describe it in the task. When the turn is answered, its commits
+land as the branch `convene/NAME` in the operator's repository. The
+operator's checkout, HEAD and other branches are never touched, and
+nothing is merged or pushed.
+
+Choose `--context project` so the seat follows the repository's
+`AGENTS.md` or `CLAUDE.md`, commit conventions included; `full` adds the
+operator's own global instructions, which is where an `Assisted-by`
+convention often lives. Write the task as you would brief a subagent:
+the goal, the files, how to verify, and what "done" means.
+
+Run several at once for independent tasks: each ask has its own clone and
+its own branch. In Claude Code, start each with Bash `run_in_background`.
+
+The result adds lines below the answer:
+- `branch: convene/NAME created <sha>, N commit(s) on <base>` names the
+  branch to review. Read it with `git log -p <base>..convene/NAME`, check
+  the work and the commit messages as you would a subagent's, then merge,
+  cherry-pick or rewrite it as the user wants. Check each commit's
+  `Assisted-by` trailer against the `served` model on the receipt line.
+- `! the seat left uncommitted work …` means some of its changes are only
+  in the `changes.patch` it names, not on the branch.
+- `no commits: …` means the seat committed nothing, so no branch exists.
+- `base: …` means your checkout had uncommitted changes the seat never saw.
+
+A follow-up (`convene ask --to NAME "Also handle …"`) resumes in the same
+clone and moves the branch on to the new commits. Convene moves the
+branch only while it still holds what convene last put there. If you
+moved it, or checked it out, the ask exits 1 naming `convene land NAME
+--branch OTHER`, which lands the same commits under another name.
 
 ## Generating or inspecting images
 
@@ -162,7 +211,9 @@ The exit status says how the turn ended:
   nothing more unless they ask. Once it resets, the `next:` line names
   the commands: `convene continue NAME SEAT`, then `convene promote NAME N`.
   After that, `convene board NAME --round N` shows the answer.
-- **1, failed or refused.** Report the error as written. A Codex seat
+- **1, failed or refused.** Report the error as written. A delegated
+  task that answered but whose branch did not move also exits 1; its
+  `!` line names the `convene land` command that lands it elsewhere. A Codex seat
   stopped because its app server listed MCP servers did not call a model.
   Never switch to `--context full` just to make it run. When a seat fails
   to start but the user says its CLI works by hand, run
@@ -179,7 +230,7 @@ convene ask --to NAME "And what happens when the timeout is zero?"
 `NAME` is the run name from the `---` line. The seat resumes its own
 session on the same model version, so write the follow-up as the next
 message of a conversation, not as a fresh brief. Persona, tools, context,
-web, images and files are fixed when the ask starts. Ask again from scratch for a different
+web, images, clone and files are fixed when the ask starts. Ask again from scratch for a different
 seat or a different topic.
 
 ## When to use something else

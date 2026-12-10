@@ -86,7 +86,7 @@ class AskTests(unittest.TestCase):
         self.assertIn("a follow-up keeps it", text)
         code, text = self.cli("ask", "--to", "q2", "--context", "full", "Third?")
         self.assertEqual(code, 1)
-        self.assertIn("context, web, images, repository and files are fixed", text)
+        self.assertIn("context, web, images, repository, clone and files are fixed", text)
 
     def test_a_new_ask_names_its_context_and_the_receipt_shows_it(self):
         code, text = self.cli("ask", "codex/sol", "--context", "project", "Is add() right?",
@@ -150,8 +150,7 @@ class AskTests(unittest.TestCase):
     def test_a_plan_cannot_stretch_an_ask_into_a_room(self):
         for fields, why in (({"rounds": 2}, "starts with one round"),
                             ({"seats": [{"id": "a", "persona": "consultant"},
-                                        {"id": "b", "persona": "consultant"}]}, "exactly one seat"),
-                            ({"scope": "clone", "tools": "write"}, "reads the repository at most")):
+                                        {"id": "b", "persona": "consultant"}]}, "exactly one seat")):
             with self.subTest(fields=fields):
                 fields = {"kind": "ask", "seats": [{"id": "a", "persona": "consultant"}], **fields}
                 with self.assertRaisesRegex(ValueError, why):

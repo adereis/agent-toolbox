@@ -20,6 +20,9 @@ from convene.storage import digest, event, read, write
 
 RULE = "-" * 68
 CHANGES = "changes.patch"
+# A clone seat's commits, kept with its records rather than on the board:
+# a seat reading the board needs the patch, and only landing needs these.
+COMMITS = "commits.bundle"
 
 
 def label(seat):
@@ -82,6 +85,10 @@ def board_order(seats, n):
 
 def post_path(root, seat, n):
     return Path(root) / "board" / "posts" / seat / f"r{n:03d}.md"
+
+
+def commits_path(root, seat, n):
+    return Path(root) / "records" / seat / f"r{n:03d}" / COMMITS
 
 
 def made_path(root, seat, n, name):
@@ -188,14 +195,24 @@ def collect_made(root, plan, seat, n):
         event(root, round=n, seat=name, event="made" if file == asked else "revised",
               file=file, bytes=kept.stat().st_size, sha256=digest(kept))
     if seat["scope"] == "clone":
-        patch = workspace.capture(runs.seat_work(root, plan, name) / workspace.REPO,
-                                  plan["base_commit"])
+        tree = runs.seat_work(root, plan, name) / workspace.REPO
+        patch = workspace.capture(tree, plan["base_commit"])
         if patch.strip():
             kept = made_path(root, name, n, CHANGES)
             kept.parent.mkdir(parents=True, exist_ok=True)
             kept.write_text(patch, encoding="utf-8")
             event(root, round=n, seat=name, event="changes", bytes=kept.stat().st_size,
                   sha256=digest(kept))
+        # Every round, cumulative from the base: the latest bundle alone is
+        # what a branch lands, and an earlier one is the seat's work then.
+        kept = commits_path(root, name, n)
+        commits = workspace.bundle(tree, plan["base_commit"], kept)
+        event(root, round=n, seat=name, event="commits",
+              commits=commits["commits"] if commits else 0,
+              tip=commits["tip"] if commits else None,
+              bytes=kept.stat().st_size if commits else 0,
+              sha256=digest(kept) if commits else None,
+              uncommitted=workspace.uncommitted(tree))
 
 
 def promote(root, n):

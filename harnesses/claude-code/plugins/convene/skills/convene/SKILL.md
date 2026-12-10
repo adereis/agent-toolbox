@@ -119,6 +119,15 @@ others got right. Then `convene unseal NAME`, which prints the key. Report
 the judgment as written, then the key, then the receipts. A synthesizer
 seat's synthesis is its post on the board; read it after the judgment.
 
+Attempts that committed in their clones are never landed by themselves,
+because a branch named after a seat would be the key. Once the round is
+unsealed and the user has chosen an attempt, `convene land NAME --seat
+SEAT [--branch BRANCH]` points a branch of their repository at that
+seat's commits (default `convene/NAME/SEAT`). Offer it; land only the
+attempt the user picks. A room's clone seats need no such step: each
+round lands their commits as `convene/NAME/SEAT` (or `convene/NAME` for a
+single clone seat), and `run` prints a `branch:` line for each.
+
 A fanout may name a judge seat (`[judgment] by = "ID"`). It acts alone in
 the round after the attempts: `run` seals them, copies only the letters'
 own files into the judge's workspace, never the key, and files its post as

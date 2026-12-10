@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from convene import (ask as ask_, doctor as doctor_, export as export_, follow as follow_,
-                     harnesses,
+                     harnesses, landing,
                      personas, plan as plan_, runs, seal as seal_)
 from convene import round as round_, board as board_
 from convene.storage import read
@@ -20,6 +20,7 @@ convene: multi-seat panels over native coding-agent CLIs.
           [--context C] [--tools SET] [--no-web] seat defaults the plan leaves open
   ask HARNESS[/MODEL] QUESTION                ask one seat, as a subagent: codex/sol, agy
       [--persona ID] [--tools SET] [--no-repo]  prints the answer and its receipt
+      [--clone]                               delegate a task: it commits, lands as a branch
   ask --to RUN FOLLOW-UP                      the next message, on the same session
   run RUN [--jobs N] [--timeout S]            run rounds until done, converged or held
   round RUN N                                 run one round
@@ -30,6 +31,7 @@ convene: multi-seat panels over native coding-agent CLIs.
   follow RUN SEAT [--round N] [--thinking]    tail a seat's turn as it runs
   seal RUN [--round N]                        letter a blind round's drafts for reading
   unseal RUN [--round N]                      print the key, once judgment.md is written
+  land RUN [--seat ID] [--branch NAME]        point a branch at a clone seat's commits
   status [RUN]                                what each seat did, and what to do next
   board [RUN] [--round N] [--raw]             the published posts, attributed
   export RUN DIR                              copy board and receipts out
@@ -124,10 +126,44 @@ elsewhere it gets none. The answer comes first, then any saved output
 path, one receipt line (served model, isolation tier, tool calls), every
 warning, and the command that follows up.
 
+--clone delegates a task rather than a question, as a subagent working in
+a worktree does. The seat gets its own clone of the repository, detached
+at your last commit (never your uncommitted changes), with write tools and
+your git identity, and is told to commit its work. Each answered round
+lands those commits as the branch convene/RUN in your repository: created
+when absent, moved on by a follow-up, and never merged, checked out or
+pushed. A branch you moved or checked out is left alone, and the ask
+exits 1 naming `convene land RUN --branch NAME`. Whatever the seat left
+uncommitted is not on the branch; changes.patch holds all of it.
+
+  convene ask codex/sol --clone --context project "Add tests for parse()."
+  convene ask --to 2026-12-09-ask-add-tests-for-parse "Cover the empty input too."
+
 --to sends the next message to an earlier ask: the seat resumes its own
 native session, so it remembers the conversation. Exit status is 0 when
-the seat answered (and wrote --out when requested), 3 when a provider
-quota holds the turn (`next:` says how to continue it), 1 when it failed.
+the seat answered (and wrote --out, and landed its commits, when those
+apply), 3 when a provider quota holds the turn (`next:` says how to
+continue it), 1 when it failed.
+"""
+
+
+LAND_HELP = """Point a branch of your repository at a clone seat's commits.
+
+A seat with its own clone (an ask with --clone, a room or fanout seat with
+scope = "clone") commits there, and every published round records those
+commits beside its receipt. An ask or a room lands them by itself after
+each round. A blind run (a fanout) never does, because a branch named
+after a seat would hand over the identity key, so land the attempt you
+chose here once the round is unsealed:
+
+  convene land 2026-12-09-fanout-retry --seat sol --branch retry-from-sol
+
+The branch defaults to convene/RUN, or convene/RUN/SEAT when the run has
+several clone seats, and to the seat's latest round with commits
+(--round picks another). It is created when absent and moved only while
+it still holds this run's last landing; a branch you moved or have
+checked out in a worktree is refused, so choose another --branch.
+Nothing is merged, checked out or pushed.
 """
 
 
@@ -175,6 +211,9 @@ def main(argv=None):
                    help="open image generation (agy, codex)")
     p.add_argument("--no-repo", action="store_true",
                    help="withhold the repository; the seat sees only the question")
+    p.add_argument("--clone", action="store_true",
+                   help="delegate a task: the seat commits in its own clone and its commits "
+                        "land as the branch convene/RUN")
     p.add_argument("--file", action="append", default=[], metavar="PATH",
                    help="stage a file under materials/ for the seat to read (repeatable)")
     p.add_argument("--out", metavar="PATH", default=None,
@@ -205,6 +244,16 @@ def main(argv=None):
     p.add_argument("--round", dest="round_number", type=int, default=None,
                    help="default: the held round")
     p.add_argument("--timeout", type=float, default=None)
+
+    p = sub.add_parser("land", help="point a branch at a clone seat's commits",
+                       description=LAND_HELP,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("run")
+    p.add_argument("--seat", default=None, help="the clone seat (needed when there are several)")
+    p.add_argument("--round", type=int, default=None, dest="round_number",
+                   help="land this round's commits (default: the latest with any)")
+    p.add_argument("--branch", default=None,
+                   help="branch name (default: convene/RUN, or convene/RUN/SEAT)")
 
     p = sub.add_parser("promote", help="publish a round's board")
     p.add_argument("run")
@@ -348,6 +397,11 @@ def _unmade(published):
     return f", {len(unmade)} without {published['deliverable']}" if unmade else ""
 
 
+def _landed(published):
+    """One line per landing a round made, indented under the round's line."""
+    return [f"  {landing.describe(r)}" for r in (published or {}).get("landed") or []]
+
+
 def _run(args, project):
     value = args.run
     if value is None:
@@ -365,9 +419,10 @@ def _ask(args, project):
         for flag in ("persona", "tools", "effort", "name"):
             if getattr(args, flag) is not None:
                 raise ValueError(f"--{flag} is fixed when an ask starts; a follow-up keeps it")
-        if args.no_repo or args.file or args.no_web or args.images or args.context:
-            raise ValueError("an ask's context, web, images, repository and files are fixed "
-                             "when it starts; a follow-up keeps them")
+        if (args.no_repo or args.clone or args.file or args.no_web or args.images
+                or args.context):
+            raise ValueError("an ask's context, web, images, repository, clone and files are "
+                             "fixed when it starts; a follow-up keeps them")
         message = ask_.read_question(args.words[0], sys.stdin)
         root, n = ask_.follow_up(runs.resolve(args.to, project), message,
                                  out=args.out, timeout=args.timeout)
@@ -375,6 +430,9 @@ def _ask(args, project):
         if len(args.words) != 2:
             raise ValueError("name the seat and the question: convene ask codex/sol \"QUESTION\"")
         seat, question = args.words
+        if args.clone and args.no_repo:
+            raise ValueError("--clone gives the seat its own clone of the repository and "
+                             "--no-repo withholds it; choose one")
         if args.context is None:
             raise ValueError("--context is required: choose what the seat knows besides the "
                              "question.\n" + "\n".join(f"  {name}: {text}" for name, text
@@ -383,7 +441,8 @@ def _ask(args, project):
                           persona=args.persona, tools=args.tools, context=args.context,
                           web=False if args.no_web else None,
                           images=True if args.images else None,
-                          scope="none" if args.no_repo else None, effort=args.effort,
+                          scope="none" if args.no_repo else "clone" if args.clone else None,
+                          effort=args.effort,
                           files=args.file, out=args.out, name=args.name, timeout=args.timeout)
         n = 1
     data = ask_.result(root, n, out=args.out)
@@ -451,6 +510,8 @@ def dispatch(args):
                                                   if k != "_board")
                   + (f"; held on {', '.join(held)}" if held else f"; posted {len(posted)}")
                   + _unmade(outcome["_board"]))
+            for line in _landed(outcome["_board"]):
+                print(line)
         print(f"{why}; next: convene status {root.name}")
         row = round_.footprint(root)
         if _idle(row):
@@ -464,6 +525,8 @@ def dispatch(args):
         print(f"round {args.number}: " + ", ".join(f"{k}={v}" for k, v in outcome.items() if k != "_board")
               + (f"; held on {', '.join(held)}" if held else "; published")
               + _unmade(outcome["_board"]))
+        for line in _landed(outcome["_board"]):
+            print(line)
         return 3 if held else 0
     if args.command == "continue":
         root = runs.resolve(args.run, project)
@@ -484,6 +547,18 @@ def dispatch(args):
         print(f"round {args.number} published: posted {', '.join(outcome['posted']) or 'nobody'}"
               + (f"; absent {', '.join(outcome['absent'])}" if outcome["absent"] else "")
               + _unmade(outcome))
+        for line in _landed(outcome):
+            print(line)
+        return 0
+    if args.command == "land":
+        result = landing.land(runs.resolve(args.run, project), seat=args.seat,
+                              round_number=args.round_number, branch=args.branch)
+        if args.json:
+            print(json.dumps(result, indent=2))
+            return 0
+        print(f"{result['seat']} round {result['round']}: {landing.describe(result)}")
+        for line in result.get("commits") or []:
+            print(f"  {line}")
         return 0
     if args.command == "extend":
         allowed = board_.extend(runs.resolve(args.run, project), args.rounds)

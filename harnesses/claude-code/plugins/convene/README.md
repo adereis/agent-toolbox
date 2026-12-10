@@ -13,15 +13,18 @@ links this plugin's operator procedure as a Codex skill (see the
 Three kinds ship. The **panel** is a one-round review of a commit range by
 independent reviewers who do not see each other. The **room** has seats
 discuss a brief over rounds on a shared board, one seat draft the change in
-its own git worktree, and the room critique and revise it. The **fanout**
-hands the same brief to N seats that each implement it blind in their own
-worktree. The operator, or a judge seat that sees nothing but the attempts,
-reads them sealed under letters and records a judgment, and only then does
-anyone learn who wrote what.
+its own clone of the repository, and the room critique and revise it. The
+**fanout** hands the same brief to N seats that each implement it blind in
+their own clone. The operator, or a judge seat that sees nothing but the
+attempts, reads them sealed under letters and records a judgment, and only
+then does anyone learn who wrote what.
 
 Beside the three runs is the **ask**: one seat answers one question the way
 a subagent does, and takes follow-ups on the same session (see
-[Ask one model a question](#ask-one-model-a-question)).
+[Ask one model a question](#ask-one-model-a-question)). With `--clone` an
+ask delegates a task instead: the seat commits in its own clone and its
+commits come back as a branch, as a subagent's do from a worktree (see
+[Delegate a task](#delegate-a-task)).
 
 ## Why a panel rather than a subagent
 
@@ -83,11 +86,38 @@ An ask is a run of kind `ask` like any other, so `status`, `board`,
 next round's chair note and raises the budget by one. `prune` removes the
 private home that makes follow-ups possible, so a pruned ask takes no more.
 
+### Delegate a task
+
+```bash
+convene ask codex/sol --clone --context project "Add tests for parse() and run the suite."
+convene ask --to 2026-12-09-ask-add-tests-for-parse-and-run-the-suite "Cover empty input too."
+```
+
+`--clone` gives the seat a private clone of the repository instead of a
+read-only view: detached at your last commit, with write tools and your
+git identity (from `git config` in the repository, falling back to a
+generic `convene seat` identity, which the result names). The seat is
+told to commit its work by the project's conventions, so `--context
+project` or `full` is the usual choice. Uncommitted changes in your
+checkout never reach it; the result says so when there were any.
+
+Each answered round lands the seat's commits as the branch `convene/NAME`
+in your repository and prints `branch: convene/NAME created <sha>, N
+commit(s) on <base>`. A follow-up resumes in the same clone and moves the
+branch on. Nothing is merged, checked out or pushed, so review the branch
+and merge, cherry-pick or rewrite it as you would a subagent's. Convene
+moves the branch only while it still holds what convene last put there: a
+branch you moved, or one checked out in any worktree, is left alone, the
+ask exits 1, and `convene land NAME --branch OTHER` lands the same
+commits under another name. Work the seat left uncommitted is not on the
+branch; the result names the `changes.patch` that holds it all. Several
+delegated asks can run at once, each in its own clone with its own branch.
+
 ## Which entry points a session reaches by itself
 
 Two skills are model-invocable. A session loads one when the user's words
 match its description, with no slash command:
-- **`ask`** covers one question to one named model.
+- **`ask`** covers one question, or one delegated task, to one named model.
 - **`convene`** is the operator procedure for panels, rooms and fanouts. It
   proposes the plan and waits before it spends quota on several seats,
   unless the request already named both the work and the seats.
@@ -230,6 +260,7 @@ $convene seal NAME                   # sealed/r001/{A,B,C}/{post.md,report.md,ch
 $EDITOR ~/.local/state/agent-toolbox/convene/*/NAME/sealed/r001/judgment.md
 $convene unseal NAME                 # prints A = two (codex/gpt-5.6-terra), ...
 $convene board NAME                  # attributed from here on
+$convene land NAME --seat two        # the chosen attempt's commits as convene/NAME/two
 ```
 
 Until `unseal`, `board`, `usage` and `export` refuse and say why, and
@@ -494,11 +525,24 @@ seat that posts without its file is named at the end of the digest
 withheld, status leaves the mark out, since it would name the letter. A
 `clone` seat (`tools = "write"`) gets a private clone of the repository
 at `repo/`, checked out detached at the run's base commit, with no remote
-and a generic git identity, so it can commit on any tier. Whatever it
-changes is captured against the base commit as `changes.patch` on every
-round it acts, committed and untracked files included. The operator's
-checkout is never touched and its `.git` records nothing of the clone, so
-no seat can reach another's commits through git.
+and the operator's git identity (or a generic one when the repository's
+git config names none), so it can commit on any tier. Whatever it changes
+is captured against the base commit as `changes.patch` on every round it
+acts, committed and untracked files included, and what it committed is
+kept as `commits.bundle` beside its receipt. The operator's checkout is
+never touched and no seat can reach another's commits through git.
+
+A run with no blind seat (an ask, a room) lands each clone seat's commits
+after every round as a branch of the operator's repository:
+`convene/NAME`, or `convene/NAME/SEAT` when several seats have clones.
+`run`, `round` and `promote` print a `branch:` line for each. A blind run
+never lands by itself, because a branch named after a seat would be the
+identity key, and a judge with `scope = "repo"` could read it; `convene
+land NAME --seat SEAT` lands the chosen attempt once its round is
+unsealed. A branch is created when absent and moved only while it still
+holds the run's last landing, and one checked out in any worktree is
+never moved. A refused landing is printed with the command that lands
+the commits under another `--branch`.
 
 ## Personas and instruments
 

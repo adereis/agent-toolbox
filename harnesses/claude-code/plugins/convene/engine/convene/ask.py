@@ -8,6 +8,11 @@ it, so the seat resumes its own native session the way a subagent takes
 a follow-up. Everything else a run guarantees holds unchanged: the
 frozen plan, the isolation tier, the served model pinned across turns,
 the receipts and their warnings.
+
+With `--clone` the ask delegates a task instead of a question: the seat
+gets its own clone of the repository, commits there, and every round
+lands its commits as the branch `convene/<run>` (`landing.py`), the way a
+subagent working in a worktree hands back a branch.
 """
 
 from __future__ import annotations
@@ -15,7 +20,8 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from convene import board, harnesses, hostpaths, plan as plan_, round as round_, runs
+from convene import (board, harnesses, hostpaths, landing, plan as plan_, round as round_,
+                     runs)
 from convene.storage import digest, lock, read, safe_name, trail
 
 TITLE_LENGTH = 60
@@ -100,8 +106,8 @@ def start(question, seat_spec, *, context, project=None, persona=None, tools=Non
                 "brief": {"text": question}, "seats": [seat]}
     if filename is not None:
         supplied["deliverable"] = filename
-        if tools is None:
-            supplied["tools"] = "write"
+    if (filename is not None or scope == "clone") and tools is None:
+        supplied["tools"] = "write"
     if files:
         supplied["materials"] = _stage_files(files)
     for key, value in (("effort", effort), ("scope", scope), ("web", web),
@@ -186,6 +192,9 @@ def result(root, n=None, *, out=None):
                       "bytes": made.stat().st_size, "sha256": digest(made)}
         else:
             output = {"path": None, "filename": asked_file, "saved": False}
+    delegated = None
+    if seat["scope"] == "clone":
+        delegated = _delegated(root, plan, seat["id"], n)
     return {"run": str(root), "name": plan["name"], "round": n, "seat": seat["id"],
             "harness": seat["harness"], "model": harnesses.model_text(seat),
             "persona": board.label(seat), "scope": seat["scope"],
@@ -196,7 +205,35 @@ def result(root, n=None, *, out=None):
             "tier": (got.get("isolation") or {}).get("tier"),
             "warnings": got.get("warnings") or [], "access": got.get("access") or {},
             "error": got.get("error"),
-            "quota_resets_at": got.get("quota_resets_at"), "next": data["next"]}
+            "quota_resets_at": got.get("quota_resets_at"), "delegated": delegated,
+            "next": data["next"]}
+
+
+def _delegated(root, plan, seat_id, n):
+    """What a clone ask's round left behind: its commits, its branch, the rest."""
+    rows = [r for r in trail(root) if r.get("seat") == seat_id and r.get("round") == n]
+    made = next((r for r in reversed(rows) if r.get("event") == "commits"), None)
+    landed = next((r for r in reversed(rows) if r.get("event") in ("landed", "land-refused")),
+                  None)
+    landing_ = None
+    if landed and landed["event"] == "land-refused":
+        landing_ = {"seat": seat_id, "status": "refused", "error": landed["error"]}
+    elif landed:
+        landing_ = {"seat": seat_id, "status": "moved" if landed.get("previous") else "created",
+                    "branch": landed["branch"], "tip": landed["tip"],
+                    "previous": landed.get("previous"), "base": plan["base_commit"],
+                    "count": landed.get("commits", 0)}
+    elif made and made.get("tip"):
+        # Promoted with nothing new to land: the branch already held it.
+        landing_ = {"seat": seat_id, "status": "current", "tip": made["tip"],
+                    "branch": landing.default_branch(plan, seat_id),
+                    "base": plan["base_commit"]}
+    patch = board.made_path(root, seat_id, n, board.CHANGES)
+    return {"base": plan["base_commit"], "base_dirty": bool(plan.get("base_dirty")),
+            "identity": plan.get("commit_identity"),
+            "commits": made.get("commits", 0) if made else 0,
+            "uncommitted": bool(made and made.get("uncommitted")),
+            "patch": str(patch) if patch.exists() else None, "landing": landing_}
 
 
 def render(data):
@@ -229,6 +266,7 @@ def render(data):
     if output and not output.get("saved") and data["status"] == "answered":
         lines.append(f"! {output['filename']} NOT MADE: the seat answered without writing "
                      f"outbox/{output['filename']}")
+    lines += _delegated_lines(data.get("delegated"), data["status"])
     if data["access"]:
         lines.append("gave: " + round_.access_text(data["access"]))
     lines += [f"! {warning}" for warning in data["warnings"]]
@@ -236,10 +274,36 @@ def render(data):
     return "\n".join(lines)
 
 
+def _delegated_lines(delegated, status):
+    """The branch first, then what is not on it, then where the seat started."""
+    if not delegated or status != "answered":
+        return []
+    lines = []
+    landed = delegated["landing"]
+    if landed:
+        lines.append(landing.describe(landed))
+    else:
+        lines.append(f"no commits: the seat committed nothing on {delegated['base'][:9]}, "
+                     "so no branch was made")
+    if delegated["uncommitted"]:
+        lines.append("! the seat left uncommitted work, which is not on the branch; "
+                     f"changes.patch holds all of it: {delegated['patch']}")
+    if delegated["identity"] == "generic":
+        lines.append("! commits are authored by the generic convene seat identity, because "
+                     "this repository's git config names no user.name and user.email")
+    if delegated["base_dirty"]:
+        lines.append(f"base: {delegated['base'][:9]}, your last commit; the seat never saw "
+                     "the uncommitted changes in your checkout")
+    return lines
+
+
 def exit_code(data):
     if data["status"] == "answered":
         output = data.get("output")
         if output and not output.get("saved"):
+            return 1
+        landed = (data.get("delegated") or {}).get("landing")
+        if landed and landed["status"] == "refused":
             return 1
         return 0
     return 3 if data["status"] == "quota" else 1

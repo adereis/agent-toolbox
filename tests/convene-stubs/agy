@@ -48,6 +48,26 @@ with open(os.path.join(home, "stub-calls.jsonl"), "a") as log:
     log.write(json.dumps({"argv": args, "cwd": os.getcwd(), "scenario": scenario,
                           "env": {k: os.environ.get(k) for k in ("HOME", "SECRET_FROM_OPERATOR")}}) + "\n")
 
+def seat_commits(scenario):
+    """`commit-repo` commits and leaves more work uncommitted, as agents often
+    do; `commit-only` leaves nothing behind. Each call adds a line, so a
+    follow-up has something new to commit. No identity is passed: the commit
+    relies on the one the seat's clone was given."""
+    import subprocess
+    if scenario not in ("commit-repo", "commit-only"):
+        return
+    # Started in its workspace (blind) or in the clone itself (project, full).
+    repo = "repo" if os.path.isdir("repo") else "." if os.path.basename(os.getcwd()) == "repo" else None
+    if repo is None:
+        return
+    with open(os.path.join(repo, "COMMITTED.md"), "a") as handle:
+        handle.write("committed by the seat\n")
+    for step in (["add", "-A"], ["commit", "-q", "-m", "seat commit"]):
+        subprocess.run(["git", "-C", repo, *step], capture_output=True)
+    if scenario == "commit-repo":
+        with open(os.path.join(repo, "app.py"), "a") as handle:
+            handle.write("# edited by the stub seat\n")
+
 def emit(row):
     sys.stdout.write(json.dumps(row) + "\n")
     sys.stdout.flush()
@@ -74,6 +94,7 @@ if tool:
     emit({"event": "step", "conversation_id": sid, "step_update": {"step_type": "tool", "state": "ACTIVE",
           "tool_name": tool[0], "tool_info": {"parameters": tool[1]}}})
 text = "## F1 Stub finding\n\nseverity: note\n\nAntigravity stub finding.\n"
+seat_commits(scenario)
 if scenario == "canary":
     text = f"HOME={os.environ.get('HOME')} CWD={os.getcwd()} SECRET={'yes' if os.environ.get('SECRET_FROM_OPERATOR') else 'no'}"
 asked = re.search(r"to outbox/([^\s,]+?)[.,](?:\s|$)", prompt)

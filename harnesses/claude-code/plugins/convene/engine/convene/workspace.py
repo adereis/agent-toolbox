@@ -1,10 +1,12 @@
-"""Worktrees: portable write isolation without a jail.
+"""Clones: portable write isolation without a jail.
 
 A `clone` seat gets a private clone of the operator's repository under
 `work/<seat>/repo`, checked out detached at the run's base commit. It can
 edit, build, commit and run anything there without touching the operator's
 checkout. Promotion captures what it changed as `changes.patch` (committed,
-tracked and untracked alike) and `prune` deletes the clone.
+tracked and untracked alike), records what it committed as a git bundle
+(`landing.py` turns that into a branch of the operator's repository), and
+`prune` deletes the clone.
 
 A clone rather than a linked `git worktree`, which the scope was once named
 after. Linked worktrees share the operator's .git, so
@@ -14,7 +16,7 @@ seat's commits, and `git worktree list` named every seat. A clone holds its
 own refs and objects, and `--local` hardlinks the object files, so it costs
 little on one filesystem. Its origin remote is removed, so nothing in it
 points back at the operator's repository, and the operator's repository
-never learns the clone exists.
+learns of a seat's work only when its commits are landed.
 """
 
 from __future__ import annotations
@@ -25,8 +27,10 @@ from pathlib import Path
 
 REPO = "repo"
 # A seat's private home has no git identity, so `git commit` would refuse.
-# Its commits never leave its clone, and only the diff reaches the board, so
-# one generic identity serves every seat and names none of them.
+# Its commits can land in the operator's repository as a branch, so the
+# clone commits as the operator does (`identity`). This one is the fallback
+# for an operator whose repository names no author either; it names no seat,
+# so a fanout's identical identities say nothing about who wrote which.
 IDENTITY = (("user.name", "convene seat"), ("user.email", "seat@convene.invalid"))
 
 
@@ -42,7 +46,23 @@ def base_commit(project_root):
     return git(project_root, "rev-parse", "HEAD").strip()
 
 
-def create(project_root, work, commit):
+def identity(project_root):
+    """The author the operator's own commits carry here, and where it came from.
+
+    Read through `git config`, so a repository's own setting wins over the
+    operator's global one exactly as it does for their own commits. Returns
+    (pairs, "operator") or, when either half is unset, the generic identity
+    and "generic": a commit with no author would be refused, and the seat
+    would spend its turn failing to commit.
+    """
+    pairs = tuple((key, git(project_root, "config", key, check=False).strip())
+                  for key, _ in IDENTITY)
+    if all(value for _, value in pairs):
+        return pairs, "operator"
+    return IDENTITY, "generic"
+
+
+def create(project_root, work, commit, author=IDENTITY):
     """A private clone at `work/repo`, checked out detached at `commit`."""
     target = Path(work) / REPO
     if target.exists():
@@ -50,7 +70,7 @@ def create(project_root, work, commit):
     source = Path(project_root).resolve()
     git(source, "clone", "--local", "--no-checkout", "--quiet", str(source), str(target))
     git(target, "remote", "remove", "origin")
-    for key, value in IDENTITY:
+    for key, value in author:
         git(target, "config", key, value)
     git(target, "checkout", "--quiet", "--detach", commit)
     return target
@@ -77,6 +97,43 @@ def capture(tree, base):
     finally:
         git(tree, "reset", "-q", "--", ".", check=False)
     return patch
+
+
+def is_dirty(tree):
+    """Whether tracked files differ from HEAD: work a commit would not carry.
+
+    Untracked files are left out: a checkout's build output is untracked
+    too, and the operator's copy of it never reaches a seat anyway.
+    """
+    return bool(git(tree, "status", "--porcelain", "--untracked-files=no").strip())
+
+
+def uncommitted(tree):
+    """Whether the seat left work its commits do not carry, untracked files included.
+
+    The same files `capture` collects past HEAD, so the answer matches what
+    changes.patch holds beyond the branch.
+    """
+    return bool(git(tree, "status", "--porcelain").strip())
+
+
+def bundle(tree, base, target):
+    """The seat's commits since `base` as a git bundle at `target`.
+
+    Returns {"tip", "commits"}, or None when HEAD carries nothing past
+    `base` (no commits, or a reset back to it or behind it). The bundle
+    names HEAD as its one ref and `base` as its prerequisite, which the
+    operator's repository has because it was HEAD there when the run was
+    prepared.
+    """
+    tree = Path(tree)
+    tip = git(tree, "rev-parse", "HEAD").strip()
+    count = int(git(tree, "rev-list", "--count", tip, f"^{base}").strip() or 0)
+    if tip == base or not count:
+        return None
+    Path(target).parent.mkdir(parents=True, exist_ok=True)
+    git(tree, "bundle", "create", "--quiet", str(target), "HEAD", f"^{base}")
+    return {"tip": tip, "commits": count}
 
 
 def remove(project_root, tree):

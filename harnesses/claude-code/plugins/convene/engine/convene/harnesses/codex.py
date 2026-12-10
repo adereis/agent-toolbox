@@ -11,7 +11,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from convene import quota
+from convene import quota, workspace
 from convene.harnesses import (NETWORK_COMMAND, Capabilities, Harness, closed_tools_used,
                                families, guard_text, is_family, may_search, opened,
                                newest_in_family)
@@ -325,11 +325,19 @@ class Codex(Harness):
             args += ["-s", self.sandbox(seat["tools"])]
         else:
             args += ["-c", f'sandbox_mode="{self.sandbox(seat["tools"])}"']
+        roots = []
         if seat["tools"] == "write" and place.outside():
             # The seat starts in the repository; its own directory, where
             # outbox/ is, must stay writable beside it.
-            args += ["-c", "sandbox_workspace_write.writable_roots="
-                     + json.dumps([place.workspace])]
+            roots.append(place.workspace)
+        if seat["tools"] == "write" and seat.get("scope") == "clone":
+            # workspace-write mounts every .git under a writable root
+            # read-only (Codex 0.175), so a clone seat could edit but never
+            # commit, and its branch came back empty. Named as a root of its
+            # own, the clone's .git is writable and nothing past it is.
+            roots.append(f"{place.workspace}/{workspace.REPO}/.git")
+        if roots:
+            args += ["-c", "sandbox_workspace_write.writable_roots=" + json.dumps(roots)]
         if seat["tools"] == "none":
             args += NO_TOOLS
         window = seat.get("context_window")
