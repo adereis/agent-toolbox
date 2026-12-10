@@ -101,7 +101,10 @@ its flag by `CLAUDE_CODE_SESSION_ID`. Codex keys its flag by
 resolved Codex home and thread UUID, passes the state home to its systemd
 worker, and checks the flag before queueing RESUME. Both support clearing
 their flag from `UserPromptSubmit` hook JSON. The hook commands must never
-exit 2, which blocks the prompt. Antigravity passes no flag.
+exit 2, which blocks the prompt. Antigravity keys its flag by
+`ANTIGRAVITY_CONVERSATION_ID` and clears it from `PreInvocation` hook JSON
+only when `invocationNum` is `0` (emitting `{}` on stdout), so a turn's
+final reply after running `idle` does not undo the flag.
 
 ## Convene plugin
 

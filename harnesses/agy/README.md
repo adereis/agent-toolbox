@@ -117,4 +117,53 @@ python3 harnesses/agy/scripts/agy-usage-pacing.py --group gemini status
 # Watchers (run as background tasks; each exits once with one event)
 python3 harnesses/agy/scripts/agy-usage-pacing.py --group gemini alarm
 python3 harnesses/agy/scripts/agy-usage-pacing.py --group gemini wake
+
+# Mark the current conversation idle or busy (no --group needed)
+python3 harnesses/agy/scripts/agy-usage-pacing.py idle
+python3 harnesses/agy/scripts/agy-usage-pacing.py busy
 ```
+
+### Idle sessions
+
+A watcher's exit wakes the session and costs a turn even when nothing is
+pending. `idle` marks a conversation whose work is finished, `busy` clears
+the flag, and `status` reports it. While the conversation is idle, `alarm`
+withholds `PACE`, `PAUSE`, and `STALE`, and `wake` withholds `RESUME`, while
+both keep watching; once the conversation is busy again, an event that still
+holds is reported.
+
+The flag is one file per conversation under
+`$XDG_STATE_HOME/agent-toolbox/usage-pacing/agy/` (`~/.local/state` when
+`XDG_STATE_HOME` is unset), keyed by `ANTIGRAVITY_CONVERSATION_ID`, which
+background tasks inherit. Absence means busy, so a conversation that never
+marks itself idle or stops mid-task on a limit is woken as before. Flags left
+by ended conversations are removed after a week. Because `$XDG_STATE_HOME` is
+outside Antigravity's terminal sandbox, run `idle` and `busy` with
+`BypassSandbox: true`.
+
+To clear the flag automatically at the start of every turn, add this optional
+`PreInvocation` hook to `~/.gemini/config/hooks.json` (adjust the script path
+if you installed it elsewhere):
+
+```json
+{
+  "usage-pacing": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "~/.gemini/config/scripts/agy-usage-pacing.py busy --hook"
+      }
+    ]
+  }
+}
+```
+
+Antigravity runs `PreInvocation` before every model call in a turn
+(`invocationNum` `0` at the start of the turn, then `1`, `2`, ... after tool
+calls). `busy --hook` reads `conversationId` and `invocationNum` from stdin
+JSON, clears only that conversation's flag when `invocationNum` is `0` (so
+the final reply after calling `idle` does not undo it), and writes `{}` to
+stdout. Invalid input or filesystem errors are reported on stderr with exit
+status 1 (never 2); Antigravity `PreInvocation` hooks fail open and never
+block the turn. Without the hook, run `busy` at the start of every turn that
+does work.

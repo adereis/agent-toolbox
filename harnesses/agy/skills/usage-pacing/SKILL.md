@@ -33,8 +33,9 @@ when it is not installed. Keep the checkout intact either way, because it
 imports `tools/_usage_pacing.py`.
 
 It queries `agy usage --json` directly, which needs network access and
-write access to `~/.gemini/antigravity-cli/`, so always run it with
-`BypassSandbox: true`.
+write access to `~/.gemini/antigravity-cli/`, and `idle`/`busy` keep a
+per-session flag under `$XDG_STATE_HOME/agent-toolbox/usage-pacing/agy/`,
+so always run it with `BypassSandbox: true`.
 
 Antigravity separates quota by model group (for example, `Gemini Models`
 and `Claude and GPT models`). Pass `--group` matching this session's active
@@ -42,14 +43,15 @@ model (such as `--group gemini`, `--group claude`, or the active model's
 display name). Every command the utility prints already includes the
 resolved `--group`.
 
-- `status` prints the quota group, both windows, a verdict (`OK`, `PACE` or
-  `PAUSE`) and the exact watcher commands to arm.
+- `status` prints the quota group, both windows, the session's idle flag, a
+  verdict (`OK`, `PACE` or `PAUSE`) and the exact watcher commands to arm.
 - `alarm` exits when the 5-hour window reaches 50% (`PACE`) or either window
   reaches its pause line (`PAUSE`).
 - `wake` exits two minutes after a window that reached its pause line lets
   go (`RESUME`). It covers a limit that is hit outright, too. A session
   blocked by a limit cannot run anything, so the wake must already be armed
   when the limit hits.
+- `idle` marks this session idle, and `busy` marks it busy again (below).
 
 The pause lines:
 
@@ -101,6 +103,31 @@ never changes how hard you work or what you deliver.
   3-agent cap), keep working at full effort and full quality until a pause
   line is reached. The weekly window has no 50% advisory.
 
+## Idle and busy
+
+A watcher's exit wakes the session, and that costs a turn even when there is
+nothing to do. So tell the watchers when the session is idle. While it is,
+the alarm keeps PACE, PAUSE and STALE to itself and the wake keeps RESUME to
+itself, and both go on watching. Once the session is busy again, an event
+that still holds is reported.
+
+- **Run `idle` (with `BypassSandbox: true`) as the last command of a turn
+  that leaves nothing pending:** no subagent running, no background job
+  whose result you are waiting for, no step of the plan left. Ending a turn
+  to wait for a job, a subagent, or a quota reset is not idle, so do not run
+  it then.
+- **Run `busy` (with `BypassSandbox: true`) before starting work when the
+  hook is not active.** An optional `PreInvocation` hook (`busy --hook`, set
+  up in the Antigravity README) clears the flag at the start of every turn
+  (`invocationNum == 0`) before the first model call and ignores later model
+  calls in the same turn so `idle` is not undone. Without the hook, run
+  `busy` at the start of every turn that does work.
+- Busy is the default, so a session that never runs `idle`, or stops
+  mid-task, is woken for every event as before. `idle` and `busy` exit 1
+  when there is no conversation id (`ANTIGRAVITY_CONVERSATION_ID`); then the
+  watchers wake the session for everything, as before, and there is nothing
+  to report.
+
 ## Events
 
 **PACE.** Apply the 3-agent parallelism limit above (without reducing
@@ -140,7 +167,7 @@ continue waiting subagents with `send_message`, re-launch any subagents
 killed at the pause (pointing them at preserved artifacts if useful), then
 continue the plan at full effort and original scope. If the limit hit
 mid-turn instead, check what was in flight before continuing. If nothing is
-pending, stay idle. Either way, re-arm both watchers.
+pending, run `idle`. Either way, re-arm both watchers.
 
 **STALE.** `agy usage --json` stopped refreshing, so the thresholds cannot
 be checked. Tell the user in one line, including the error it printed,
@@ -153,5 +180,5 @@ session until the user explicitly turns it off (`/usage-pacing off`). Do
 **not** stop the watchers just because a task or autonomous run finished.
 If a watcher wakes the session while nothing is pending, confirm no work is
 pending, re-arm the watcher(s) as the event specifies (on `PAUSE`, confirm
-`wake` is running and wait for `RESUME` before re-arming `alarm`), and
-return to idle.
+`wake` is running and wait for `RESUME` before re-arming `alarm`), and run
+`idle`.

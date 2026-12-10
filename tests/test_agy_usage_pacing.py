@@ -5,16 +5,21 @@ A stub binary stands in for `agy` (via AGY_USAGE_BIN), returning synthetic
 ~/.gemini/antigravity-cli/. Seconds stand in for hours via --poll and --margin.
 """
 
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
+import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -152,12 +157,15 @@ class Harness(unittest.TestCase):
         stub.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items()
                     if k not in ("GEMINI_API_KEY", "GOOGLE_API_KEY")}
-        self.env.update(AGY_USAGE_BIN=str(stub), STUB_STATE=str(self.state))
+        self.env.update(
+            AGY_USAGE_BIN=str(stub),
+            STUB_STATE=str(self.state),
+            XDG_STATE_HOME=str(self.work / "state"),
+            ANTIGRAVITY_CONVERSATION_ID="test-conversation",
+        )
 
     def tearDown(self):
-        for path in sorted(self.work.rglob("*"), reverse=True):
-            path.unlink()
-        self.work.rmdir()
+        shutil.rmtree(self.work)
 
     def write(self, data, suffix=""):
         Path(f"{self.state}{suffix}").write_text(json.dumps(data))
@@ -257,6 +265,193 @@ class AlarmAndWakeTests(Harness):
         self.assertEqual(proc.returncode, 0, err)
         self.assertIn("The reset passed by the clock", out)
         self.assertIn("network down", out)
+
+
+class IdleTests(Harness):
+    """An idle conversation is not woken: its watchers keep events to themselves."""
+
+    def flag(self, conversation="test-conversation"):
+        return self.work / "state/agent-toolbox/usage-pacing/agy" / f"{conversation}.idle"
+
+    def start(self, *args):
+        return subprocess.Popen(
+            [sys.executable, str(SCRIPT), "--poll", "0.1", "--margin", "1", *args],
+            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+
+    def run_hook(self, payload):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "busy", "--hook"],
+            env=self.env, input=payload, capture_output=True, text=True, timeout=10,
+        )
+
+    def status_stdout(self):
+        now = time.time()
+        self.write(two_groups((20, now + 3600), (30, now + 86400)))
+        out = self.run_tool("--group", "gemini", "status")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout
+
+    def test_idle_and_busy_keep_one_flag_per_conversation(self):
+        # Neither idle nor busy needs --group or invokes `agy usage --json`.
+        Path(f"{self.state}.fail").write_text("should not run agy\n")
+        out = self.run_tool("idle")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(self.flag().exists())
+        Path(f"{self.state}.fail").unlink()
+        self.assertIn("session: idle", self.status_stdout())
+
+        out = self.run_tool("busy")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(self.flag().exists())
+        self.assertIn("session: busy", self.status_stdout())
+
+    def test_status_reports_missing_conversation_id(self):
+        del self.env["ANTIGRAVITY_CONVERSATION_ID"]
+        self.assertIn("session: no ANTIGRAVITY_CONVERSATION_ID", self.status_stdout())
+
+    def test_pre_invocation_hook_clears_only_on_turn_start_for_payload_conversation(self):
+        self.run_tool("idle")
+        other = self.flag("other-conversation")
+        other.write_text("idle\n")
+
+        # Follow-up invocation within the same turn (invocationNum > 0) must keep idle.
+        out = self.run_hook(json.dumps({
+            "hookEventName": "PreInvocation",
+            "conversationId": "other-conversation",
+            "invocationNum": 1,
+        }))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), {})
+        self.assertTrue(other.exists())
+        self.assertTrue(self.flag().exists())
+
+        # Start of a turn (invocationNum == 0) clears only the payload conversation.
+        out = self.run_hook(json.dumps({
+            "hookEventName": "PreInvocation",
+            "conversationId": "other-conversation",
+            "invocationNum": 0,
+        }))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), {})
+        self.assertFalse(other.exists())
+        self.assertTrue(self.flag().exists())
+
+        # Protojson may omit invocationNum when it is 0; treat omission as turn start.
+        out = self.run_hook(json.dumps({
+            "hookEventName": "PreInvocation",
+            "conversationId": "test-conversation",
+        }))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), {})
+        self.assertFalse(self.flag().exists())
+
+    def test_flag_commands_never_exit_2_and_reject_invalid_hook_inputs(self):
+        self.run_tool("idle")
+        bad_payloads = (
+            "not json",
+            "[]",
+            "{}",
+            json.dumps({"conversationId": ""}),
+            json.dumps({"conversationId": 42}),
+            json.dumps({"conversationId": "../escape"}),
+            json.dumps({"conversationId": "test-conversation", "invocationNum": -1}),
+            json.dumps({"conversationId": "test-conversation", "invocationNum": True}),
+            json.dumps({"conversationId": "test-conversation", "invocationNum": "0"}),
+        )
+        for bad in bad_payloads:
+            with self.subTest(payload=bad):
+                out = self.run_hook(bad)
+                self.assertEqual(out.returncode, 1)
+                self.assertEqual(out.stdout, "")
+        # Environment conversation flag must remain intact after rejected hook calls.
+        self.assertTrue(self.flag().exists())
+        self.assertFalse((self.work / "state/agent-toolbox/usage-pacing/escape.idle").exists())
+
+        del self.env["ANTIGRAVITY_CONVERSATION_ID"]
+        out = self.run_tool("idle")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("no session id", out.stderr)
+
+    def test_filesystem_errors_exit_1_and_hint_bypass_sandbox_on_rofs(self):
+        with patch.dict(os.environ, self.env), \
+             patch.object(pacing.IdleFlag, "set_idle",
+                          side_effect=OSError(errno.EROFS, "Read-only file system")), \
+             redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(pacing.main(["idle"]), 1)
+        self.assertIn("BypassSandbox=true", err.getvalue())
+
+        payload = json.dumps({"conversationId": "test-conversation", "invocationNum": 0})
+        with patch.dict(os.environ, self.env), \
+             patch.object(pacing.sys, "stdin", io.StringIO(payload)), \
+             patch.object(pacing.IdleFlag, "set_busy", side_effect=PermissionError("denied")), \
+             redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(pacing.main(["busy", "--hook"]), 1)
+        self.assertIn("denied", err.getvalue())
+
+        # Unwritable missing state dir (as inside Antigravity's terminal sandbox) must fail loudly.
+        with patch.dict(os.environ, self.env), \
+             patch.object(pacing, "_state_dir_writable", return_value=False), \
+             redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(pacing.main(["busy"]), 1)
+        self.assertIn("BypassSandbox=true", err.getvalue())
+
+    def test_an_idle_alarm_speaks_once_the_conversation_is_busy(self):
+        reset = time.time() + 3600
+        self.write(two_groups((60, reset), (30, reset + 86400)))
+        self.run_tool("idle")
+        proc = self.start("--group", "gemini", "alarm")
+        try:
+            time.sleep(0.6)
+            self.assertIsNone(proc.poll(), "an idle session must not be woken for PACE")
+            self.write(two_groups((96, reset), (30, reset + 86400)))
+            time.sleep(0.6)
+            self.assertIsNone(proc.poll(), "nor for PAUSE")
+            self.flag().unlink()
+            out, _ = proc.communicate(timeout=10)
+        finally:
+            proc.kill()
+        self.assertTrue(out.startswith("PAUSE: the 5-hour window is at 96%"), out)
+
+    def test_another_conversation_s_flag_does_not_quiet_this_one(self):
+        reset = time.time() + 3600
+        self.write(two_groups((60, reset), (30, reset + 86400)))
+        other = self.flag("other-conversation")
+        other.parent.mkdir(parents=True)
+        other.write_text("idle\n")
+        out = self.run_tool("--group", "gemini", "alarm")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(out.stdout.startswith("PACE"), out.stdout)
+
+    def test_an_idle_wake_stays_armed_through_a_release(self):
+        reset = time.time() + 1
+        self.write(two_groups((100, reset), (40, reset + 86400)))
+        self.write(two_groups((0, None), (41, reset + 86400)), ".next")
+        Path(f"{self.state}.promote_at").write_text(str(reset + 0.5))
+        self.run_tool("idle")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.run_tool("--group", "gemini", "wake", timeout=3.5)
+
+    def test_a_wake_that_finds_its_conversation_busy_resumes(self):
+        reset = time.time() + 1
+        self.write(two_groups((100, reset), (40, reset + 86400)))
+        self.write(two_groups((0, None), (41, reset + 86400)), ".next")
+        Path(f"{self.state}.promote_at").write_text(str(reset + 0.5))
+        self.run_tool("idle")
+        self.run_tool("busy")
+        out = self.run_tool("--group", "gemini", "wake")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(out.stdout.startswith("RESUME"), out.stdout)
+
+    def test_flags_left_by_ended_conversations_are_removed(self):
+        old = self.flag("ended-conversation")
+        old.parent.mkdir(parents=True)
+        old.write_text("idle\n")
+        week_ago = time.time() - pacing.IDLE_KEEP - 60
+        os.utime(old, (week_ago, week_ago))
+        self.run_tool("idle")
+        self.assertFalse(old.exists())
+        self.assertTrue(self.flag().exists())
 
 
 if __name__ == "__main__":

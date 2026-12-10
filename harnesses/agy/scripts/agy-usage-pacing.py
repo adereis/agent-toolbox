@@ -24,18 +24,27 @@ Subcommands:
            then released, plus the margin, print RESUME, and exit. Arm it
            before any limit is hit: a session blocked by a limit cannot arm
            anything.
+  idle     Mark this session idle: finished, with nothing pending. Its
+           watchers then keep their events to themselves and watch on.
+  busy     Mark it busy again (the default). `busy --hook` is the
+           PreInvocation hook: it reads the conversation id and invocation
+           index from stdin JSON and clears the flag at the start of a turn
+           (invocationNum == 0), emitting `{}` on stdout.
 
 Run as a background task (`run_command` with WaitMsBeforeAsync=500,
 IsDaemon=false, BypassSandbox=true), a watcher's exit is what wakes the
 session, so each one exits only with something to say and prints the exact
-command that re-arms it. Nothing is stored between runs: what an earlier event
-already reported travels in the re-arm command's arguments, so concurrent
-sessions cannot share state.
+command that re-arms it. What an earlier event already reported travels in
+the re-arm command's arguments. The one thing stored is the idle flag, one
+file per session (ANTIGRAVITY_CONVERSATION_ID, which background tasks
+inherit), so concurrent sessions never share it.
 
-Exit status: 0 for a report or an event, 2 when pacing cannot run here.
+Exit status: 0 for a report or an event, 2 when pacing cannot run here. idle
+and busy never exit 2: they exit 1 when the flag cannot be kept.
 """
 
 import argparse
+import errno
 import json
 import os
 from pathlib import Path
@@ -46,12 +55,15 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 from _usage_pacing import (  # noqa: E402
-    ADVISE_AT, FRESH, HOUR, LIMIT, MAX_PARALLEL, PAUSE_AT, SAME_WINDOW,
+    ADVISE_AT, FRESH, HOUR, IDLE_KEEP, LIMIT, MAX_PARALLEL, PAUSE_AT, SAME_WINDOW,
     STALE_AFTER, WEEKLY_FREE, WEEKLY_LATE, WEEKLY_LATE_AT, WINDOWS,
-    Snapshot, Unavailable, alarm_event, clock, iso, label, line_text,
+    IdleFlag, Snapshot, Unavailable, alarm_event, clock, iso, label, line_text,
     parse_time, pause_line, percent_text, release, released_how, run_alarm,
     run_wake, span, verdict, window_line,
 )
+
+HARNESS = "agy"
+SESSION_VAR = "ANTIGRAVITY_CONVERSATION_ID"
 
 WINDOW_MAP = {
     "5h": "five_hour",
@@ -267,6 +279,12 @@ def cmd_status(usage, args):
         print(f"{window_line(snap, key, now)}; "
               + ("no pause line, only the limit" if line is None else f"pauses at {line}%"))
     print(f"snapshot: fetched {span(snap.age(now))} ago")
+    flag = session_flag(os.environ)
+    if flag.session is None:
+        print(f"session: no {SESSION_VAR}, so no idle flag; the watchers wake it for every event")
+    else:
+        print(f"session: {'idle' if flag.idle() else 'busy'}"
+              + (", so the watchers keep their events to themselves" if flag.idle() else ""))
     state, key = verdict(snap, now)
     if state == "pause":
         reset = max(snap.hot(now).values())
@@ -292,12 +310,93 @@ def cmd_status(usage, args):
     print(f"  {alarm}")
 
 
+def session_flag(env, session=None):
+    return IdleFlag(HARNESS, env.get(SESSION_VAR) if session is None else session, env)
+
+
+def _state_dir_writable(path):
+    """Whether `path` or its nearest existing ancestor can be written to.
+
+    Inside Antigravity's terminal sandbox, `~/.local/state` is hidden and its
+    parent is read-only, so `unlink(missing_ok=True)` in `busy` would quietly
+    succeed while leaving the real host flag behind. Checking the nearest
+    existing ancestor catches that and points the caller at BypassSandbox=true.
+    """
+    cur = path
+    while not cur.exists() and cur != cur.parent:
+        cur = cur.parent
+    return os.access(cur, os.W_OK)
+
+
+def _read_hook_payload():
+    """Parse Antigravity's PreInvocation JSON from stdin -> (conversationId, invocationNum)."""
+    try:
+        payload = json.load(sys.stdin)
+    except ValueError as error:
+        raise ValueError(f"the hook's input is not valid JSON: {error}") from error
+    if not isinstance(payload, dict):
+        raise ValueError("the hook's input is not a JSON object")
+    # Protojson may omit integer 0 (the default value) on the first call of a turn.
+    invocation = payload.get("invocationNum", 0)
+    if type(invocation) is not int or invocation < 0:
+        raise ValueError("the hook's input has an invalid invocationNum")
+    session = payload.get("conversationId")
+    if not isinstance(session, str) or not session:
+        raise ValueError("the hook's input did not supply a valid conversationId")
+    return session, invocation
+
+
 def cmd_alarm(usage, args):
-    run_alarm(usage, args, PAUSE_ACTION, cmd_fn=usage.cmd)
+    run_alarm(usage, args, PAUSE_ACTION, cmd_fn=usage.cmd, idle=session_flag(os.environ).idle)
 
 
 def cmd_wake(usage, args):
-    run_wake(usage, args, RESUME_ACTION, cmd_fn=usage.cmd)
+    run_wake(usage, args, RESUME_ACTION, cmd_fn=usage.cmd, idle=session_flag(os.environ).idle)
+
+
+def cmd_flag(args):
+    """idle or busy. Never exits 2; PreInvocation hook emits `{}` on stdout."""
+    hook = getattr(args, "hook", False)
+    session = None
+    invocation = 0
+    if hook:
+        try:
+            session, invocation = _read_hook_payload()
+        except ValueError as error:
+            print(f"usage-pacing: {error}", file=sys.stderr)
+            return 1
+    flag = session_flag(os.environ, session)
+    if flag.session is None:
+        if hook:
+            print("usage-pacing: the hook's input did not supply a valid conversationId",
+                  file=sys.stderr)
+        else:
+            print(f"usage-pacing: no session id ({SESSION_VAR}), so no idle flag to keep; "
+                  "the watchers wake this session for every event", file=sys.stderr)
+        return 1
+    if hook and invocation > 0:
+        # Follow-up model call within the same turn (e.g. final reply after `idle`):
+        # leave the flag untouched so `idle` is not immediately undone.
+        print("{}")
+        return 0
+    try:
+        if args.command == "idle":
+            flag.set_idle()
+        else:
+            flag.set_busy()
+            if not flag.dir.exists() and not _state_dir_writable(flag.dir):
+                raise OSError(errno.EROFS, "Read-only file system", str(flag.dir))
+    except OSError as error:
+        hint = " (run outside the sandbox with BypassSandbox=true)" if error.errno == errno.EROFS else ""
+        print(f"usage-pacing: could not keep the idle flag at {flag.path}: {error}{hint}",
+              file=sys.stderr)
+        return 1
+    if hook:
+        print("{}")
+    else:
+        print(f"session {args.command}" + (": the watchers keep their events to themselves until "
+                                           "it is busy again" if args.command == "idle" else ""))
+    return 0
 
 
 def main(argv=None):
@@ -324,7 +423,14 @@ def main(argv=None):
                             "already reported")
     sub.add_parser("wake", help="exit with RESUME once a window that reached its pause "
                                 "line or limit has released, plus the margin")
+    sub.add_parser("idle", help="mark this session idle: finished, nothing pending; its "
+                                "watchers keep their events to themselves")
+    busy = sub.add_parser("busy", help="mark this session busy again (the default)")
+    busy.add_argument("--hook", action="store_true",
+                      help="read conversationId and invocationNum from PreInvocation hook JSON")
     args = parser.parse_args(argv)
+    if args.command in ("idle", "busy"):
+        return cmd_flag(args)
     try:
         usage = AgyUsage(os.environ, selector=args.group)
         {"status": cmd_status, "alarm": cmd_alarm, "wake": cmd_wake}[args.command](usage, args)
