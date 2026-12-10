@@ -91,6 +91,17 @@ reading carries the systemd invocation ID so a queued wake from a stopped
 service cannot restart work after a new arm. Keep credentials and account
 identity out of unit arguments, runtime state, logs, and wake messages.
 
+The shared watcher loops honour a per-session idle flag (`IdleFlag` in
+`tools/_usage_pacing.py`): one file per harness and session, present only
+while the session said it is idle, so absence is busy and a session that
+never marks itself or dies mid-task is woken as before. An event found while
+idle is withheld, never dropped: the watcher keeps watching and reports it
+once busy, if it still holds. Only Claude Code wires the flag today, keyed by
+`CLAUDE_CODE_SESSION_ID` and cleared by a `UserPromptSubmit` hook; the flag
+commands must never exit 2, which blocks a prompt from that hook. Codex and
+agy pass no flag and behave as before until each has a verified session id
+and prompt-start hook.
+
 ## Convene plugin
 
 `harnesses/claude-code/plugins/convene/` is a Claude Code plugin and the

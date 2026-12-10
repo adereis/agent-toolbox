@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -70,12 +71,12 @@ class Harness(unittest.TestCase):
         stub.write_text(STUB)
         stub.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in BACKEND_VARS}
-        self.env.update(CLAUDE_USAGE_REFRESH=str(stub), STUB_CACHE=str(self.cache))
+        # each test's own idle flags, under a session of its own
+        self.env.update(CLAUDE_USAGE_REFRESH=str(stub), STUB_CACHE=str(self.cache),
+                        XDG_STATE_HOME=str(self.work / "state"), CLAUDE_CODE_SESSION_ID="test-session")
 
     def tearDown(self):
-        for path in sorted(self.work.rglob("*"), reverse=True):
-            path.unlink()
-        self.work.rmdir()
+        shutil.rmtree(self.work)
 
     def write(self, data, name="usage.json"):
         (self.work / name).write_text(json.dumps(data))
@@ -251,6 +252,101 @@ class WakeTests(Harness):
         out = self.run_tool("wake")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("The reset passed by the clock", out.stdout)
+
+
+class IdleTests(Harness):
+    """An idle session is not woken: its watchers keep events to themselves."""
+
+    def flag(self, session="test-session"):
+        return self.work / "state/agent-toolbox/usage-pacing/claude-code" / f"{session}.idle"
+
+    def start(self, *args):
+        return subprocess.Popen([sys.executable, str(SCRIPT), "--poll", "0.1", "--margin", "1", *args],
+                                env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def test_idle_and_busy_keep_one_flag_per_session(self):
+        out = self.run_tool("idle")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(self.flag().exists())
+        self.assertIn("session: idle", self.status())
+        out = subprocess.run([sys.executable, str(SCRIPT), "busy", "--hook"], env=self.env,
+                             input=json.dumps({"session_id": "test-session",
+                                               "hook_event_name": "UserPromptSubmit"}),
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual((out.returncode, out.stdout), (0, ""), out.stderr)
+        self.assertFalse(self.flag().exists())
+        self.assertIn("session: busy", self.status())
+
+    def status(self):
+        now = time.time()
+        self.write(reading((20, now + 3600), (30, now + 86400)))
+        return self.run_tool("status").stdout
+
+    def test_the_flag_commands_never_block_a_prompt(self):
+        out = subprocess.run([sys.executable, str(SCRIPT), "busy", "--hook"], env=self.env,
+                             input="not json", capture_output=True, text=True, timeout=10)
+        self.assertEqual(out.returncode, 1)
+        del self.env["CLAUDE_CODE_SESSION_ID"]
+        out = self.run_tool("idle")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("no session id", out.stderr)
+        out = subprocess.run([sys.executable, str(SCRIPT), "busy", "--hook"], env=self.env,
+                             input=json.dumps({"session_id": "../escape"}),
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual(out.returncode, 1)
+        self.assertFalse((self.work / "state/agent-toolbox/usage-pacing/escape.idle").exists())
+
+    def test_an_idle_alarm_speaks_once_the_session_is_busy(self):
+        reset = time.time() + 3600
+        self.write(reading((60, reset), (30, reset + 86400)))
+        self.run_tool("idle")
+        proc = self.start("alarm")
+        try:
+            time.sleep(0.8)
+            self.assertIsNone(proc.poll(), "an idle session must not be woken for PACE")
+            self.write(reading((96, reset), (30, reset + 86400)))
+            time.sleep(0.8)
+            self.assertIsNone(proc.poll(), "nor for PAUSE")
+            self.flag().unlink()
+            out, _ = proc.communicate(timeout=10)
+        finally:
+            proc.kill()
+        self.assertTrue(out.startswith("PAUSE: the 5-hour window is at 96%"), out)
+
+    def test_another_session_s_flag_does_not_quiet_this_one(self):
+        reset = time.time() + 3600
+        self.write(reading((60, reset), (30, reset + 86400)))
+        self.flag("other-session").parent.mkdir(parents=True)
+        self.flag("other-session").write_text("idle\n")
+        out = self.run_tool("alarm")
+        self.assertTrue(out.stdout.startswith("PACE"), out.stdout)
+
+    def test_an_idle_wake_stays_armed_through_a_release(self):
+        reset = time.time() + 1
+        self.write(reading((100, reset), (40, reset + 86400)))
+        self.write(reading((0, None), (41, reset + 86400)), "usage.json.next")
+        self.run_tool("idle")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.run_tool("wake", timeout=4)
+
+    def test_a_wake_that_finds_its_session_busy_resumes(self):
+        reset = time.time() + 1
+        self.write(reading((100, reset), (40, reset + 86400)))
+        self.write(reading((0, None), (41, reset + 86400)), "usage.json.next")
+        self.run_tool("idle")
+        self.run_tool("busy")   # a prompt came in during the pause
+        out = self.run_tool("wake")
+        self.assertTrue(out.stdout.startswith("RESUME"), out.stdout)
+
+    def test_flags_left_by_ended_sessions_are_removed(self):
+        old = self.flag("ended-session")
+        old.parent.mkdir(parents=True)
+        old.write_text("idle\n")
+        week_ago = time.time() - pacing.IDLE_KEEP - 60
+        os.utime(old, (week_ago, week_ago))
+        self.run_tool("idle")
+        self.assertFalse(old.exists())
+        self.assertTrue(self.flag().exists())
 
 
 if __name__ == "__main__":

@@ -189,8 +189,45 @@ the exact command that re-arms it. Claude Code wakes the session when a
 background task exits, and that is the whole resume mechanism. The wake is
 armed from the start because a session already blocked by a limit cannot
 arm anything. A limit hit outright, before the 95% reading arrives, is
-covered the same way. Nothing is stored between runs: what an event already
-reported travels in the re-arm command's arguments.
+covered the same way. What an event already reported travels in the re-arm
+command's arguments.
+
+**Idle sessions are not woken.** A watcher's exit costs the session a turn,
+which is wasted when it has nothing to do. So the session marks itself
+`idle` at the end of a turn that leaves nothing pending, and `busy` again
+when work starts. While it is idle, `alarm` keeps PACE, PAUSE and STALE to
+itself and `wake` keeps RESUME to itself, and both go on watching; once the
+session is busy, an event that still holds is reported. The flag is one file
+per session under `$XDG_STATE_HOME/agent-toolbox/usage-pacing/claude-code/`
+(`~/.local/state` when unset), named by `CLAUDE_CODE_SESSION_ID`, which
+background tasks inherit, and present only while the session is idle. So the
+default is busy: a session that never marks itself idle, or stops mid-task
+on its limit, is woken exactly as before. Flags that ended sessions leave
+behind are removed after a week. `status` shows the session's flag.
+
+A `UserPromptSubmit` hook marks the session busy whenever you write, so new
+work is never taken for idle. Add it to `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/claude-code-usage-pacing.py busy --hook"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+It reads the session from the hook's input. `idle` and `busy` never exit 2,
+which from this hook would block your prompt; they exit 1, with the reason
+on stderr, when there is no session id or the flag cannot be written.
 
 **Data.** It reads the snapshot `statusline-usage.sh` writes (see
 [settings](../settings/README.md)) and refreshes it through that script, so

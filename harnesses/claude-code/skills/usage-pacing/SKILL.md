@@ -39,6 +39,7 @@ the status line's `statusline-usage.sh` keeps, and refreshes it when needed.
   go (`RESUME`). It covers a limit that is hit outright, too. A session
   blocked by a limit cannot run anything, so the wake must already be armed
   when the limit hits.
+- `idle` marks this session idle, and `busy` marks it busy again (below).
 
 The pause lines:
 
@@ -87,6 +88,28 @@ never changes how hard you work or what you deliver.
   3-agent cap), keep working at full effort and full quality until a pause
   line is reached. The weekly window has no 50% advisory.
 
+## Idle and busy
+
+A watcher's exit wakes the session, and that costs a turn even when there is
+nothing to do. So tell the watchers when the session is idle. While it is,
+the alarm keeps PACE, PAUSE and STALE to itself and the wake keeps RESUME to
+itself, and both go on watching. Once the session is busy again, an event
+that still holds is reported.
+
+- **Run `idle` as the last command of a turn that leaves nothing pending:**
+  no sub-agent running, no background job whose result you are waiting for,
+  no step of the plan left. Ending a turn to wait for a job or a sub-agent is
+  not idle, so do not run it then.
+- **Run `busy` before starting work that did not come from the user's
+  prompt,** such as a task notification or a watcher's event. A
+  `UserPromptSubmit` hook marks the session busy when the user writes (the
+  utility's `busy --hook`, set up in the scripts README); without the hook,
+  run `busy` at the start of every turn that does work.
+- Busy is the default, so a session that never runs `idle`, or stops
+  mid-task, is woken for every event as before. `idle` and `busy` exit 1
+  when there is no session id (`CLAUDE_CODE_SESSION_ID`); then the watchers
+  wake the session for everything, as before, and there is nothing to report.
+
 ## Events
 
 **PACE.** Apply the 3-agent parallelism limit above (without reducing
@@ -116,7 +139,7 @@ restart every sub-agent stopped at the pause by sending it a SendMessage
 that tells it to continue, then continue the plan at full effort and
 original scope. If the limit hit mid-turn instead, check what was in flight
 before continuing: sub-agents that died at the limit need restarting the
-same way. If nothing is pending, stay idle. Either way, re-arm both
+same way. If nothing is pending, run `idle`. Either way, re-arm both
 watchers.
 
 **STALE.** The usage snapshot stopped refreshing, so the thresholds cannot
@@ -130,5 +153,5 @@ session until the user explicitly turns it off (`/usage-pacing off`). Do
 **not** stop the watchers just because a task or autonomous run finished.
 If a watcher wakes the session while nothing is pending, confirm no work is
 pending, re-arm the watcher(s) as the event specifies (on `PAUSE`, confirm
-`wake` is running and wait for `RESUME` before re-arming `alarm`), and
-return to idle.
+`wake` is running and wait for `RESUME` before re-arming `alarm`), and run
+`idle`.

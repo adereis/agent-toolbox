@@ -24,14 +24,23 @@ Subcommands:
            then released, plus the margin, print RESUME, and exit. Arm it
            before any limit is hit: a session blocked by a limit cannot arm
            anything.
+  idle     Mark this session idle: finished, with nothing pending. Its
+           watchers then keep their events to themselves and watch on.
+  busy     Mark it busy again (the default). `busy --hook` is the
+           UserPromptSubmit hook: it reads the session from the hook's input,
+           so every prompt marks its session busy before any work starts.
 
 Run as a background task, a watcher's exit is what wakes the session, so
 each one exits only with something to say and prints the exact command that
-re-arms it. Nothing is stored between runs: what an earlier event already
-reported travels in the re-arm command's arguments, so concurrent sessions
-cannot share state. The snapshot itself is account-wide, as the limits are.
+re-arms it. What an earlier event already reported travels in the re-arm
+command's arguments. The one thing stored is the idle flag, one file per
+session (CLAUDE_CODE_SESSION_ID, which background tasks inherit), so
+concurrent sessions never share it. The snapshot itself is account-wide, as
+the limits are.
 
-Exit status: 0 for a report or an event, 2 when pacing cannot run here.
+Exit status: 0 for a report or an event, 2 when pacing cannot run here. idle
+and busy never exit 2, which from a UserPromptSubmit hook would block the
+prompt: they exit 1 when the flag cannot be kept.
 """
 
 import argparse
@@ -44,14 +53,16 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 from _usage_pacing import (  # noqa: E402
-    ADVISE_AT, FRESH, HOUR, LIMIT, MAX_PARALLEL, PAUSE_AT, SAME_WINDOW,
+    ADVISE_AT, FRESH, HOUR, IDLE_KEEP, LIMIT, MAX_PARALLEL, PAUSE_AT, SAME_WINDOW,
     STALE_AFTER, WEEKLY_FREE, WEEKLY_LATE, WEEKLY_LATE_AT, WINDOWS,
-    Snapshot as BaseSnapshot, Unavailable, alarm_event, clock, command, iso,
+    IdleFlag, Snapshot as BaseSnapshot, Unavailable, alarm_event, clock, command, iso,
     label, line_text, parse_time, pause_line, percent_text, release,
     released_how, run_alarm, run_wake, span, verdict, window_line,
 )
 
 REFRESHER = "statusline-usage.sh"
+HARNESS = "claude-code"
+SESSION_VAR = "CLAUDE_CODE_SESSION_ID"
 
 PAUSE_ACTION = (
     "start nothing new, stop running sub-agents with TaskStop and note each "
@@ -192,6 +203,12 @@ def cmd_status(usage, args):
         error = usage.last_error()
         print(f"warning: the snapshot is older than {span(FRESH)}; the verdict may be "
               "out of date" + (f" (last refresh error: {error})" if error else ""))
+    flag = session_flag(os.environ)
+    if flag.session is None:
+        print(f"session: no {SESSION_VAR}, so no idle flag; the watchers wake it for every event")
+    else:
+        print(f"session: {'idle' if flag.idle() else 'busy'}"
+              + (", so the watchers keep their events to themselves" if flag.idle() else ""))
     state, key = verdict(snap, now)
     if state == "pause":
         reset = max(snap.hot(now).values())
@@ -215,12 +232,42 @@ def cmd_status(usage, args):
     print(f"  {alarm}")
 
 
+def session_flag(env, session=None):
+    return IdleFlag(HARNESS, session or env.get(SESSION_VAR), env)
+
+
 def cmd_alarm(usage, args):
-    run_alarm(usage, args, PAUSE_ACTION)
+    run_alarm(usage, args, PAUSE_ACTION, idle=session_flag(os.environ).idle)
 
 
 def cmd_wake(usage, args):
-    run_wake(usage, args, RESUME_ACTION)
+    run_wake(usage, args, RESUME_ACTION, idle=session_flag(os.environ).idle)
+
+
+def cmd_flag(args):
+    """idle or busy. Never exits 2: from a UserPromptSubmit hook that blocks the prompt."""
+    session = None
+    if getattr(args, "hook", False):
+        try:
+            session = json.load(sys.stdin).get("session_id")
+        except (ValueError, AttributeError):
+            print("usage-pacing: the hook's input is not the JSON object Claude Code sends",
+                  file=sys.stderr)
+            return 1
+    flag = session_flag(os.environ, session)
+    if flag.session is None:
+        print(f"usage-pacing: no session id ({SESSION_VAR}), so no idle flag to keep; "
+              "the watchers wake this session for every event", file=sys.stderr)
+        return 1
+    try:
+        flag.set_idle() if args.command == "idle" else flag.set_busy()
+    except OSError as error:
+        print(f"usage-pacing: could not keep the idle flag at {flag.path}: {error}", file=sys.stderr)
+        return 1
+    if not getattr(args, "hook", False):
+        print(f"session {args.command}" + (": the watchers keep their events to themselves until "
+                                           "it is busy again" if args.command == "idle" else ""))
+    return 0
 
 
 def main(argv=None):
@@ -244,7 +291,14 @@ def main(argv=None):
                             "already reported")
     sub.add_parser("wake", help="exit with RESUME once a window that reached its pause "
                                 "line or limit has released, plus the margin")
+    sub.add_parser("idle", help="mark this session idle: finished, nothing pending; its "
+                                "watchers keep their events to themselves")
+    busy = sub.add_parser("busy", help="mark this session busy again (the default)")
+    busy.add_argument("--hook", action="store_true",
+                      help="read the session from a UserPromptSubmit hook's input")
     args = parser.parse_args(argv)
+    if args.command in ("idle", "busy"):
+        return cmd_flag(args)
     try:
         usage = Usage(os.environ)
         {"status": cmd_status, "alarm": cmd_alarm, "wake": cmd_wake}[args.command](usage, args)

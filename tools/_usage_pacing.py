@@ -15,10 +15,19 @@ Claude Code, Antigravity (agy), and Codex pace long autonomous runs against a
 Harness-specific adapters supply how snapshots are fetched, how watchers are
 armed, and any extra CLI arguments (such as a quota group) carried into
 re-arm commands.
+
+A watcher's exit wakes its session, which costs a turn even when there is
+nothing to do. So a session may mark itself idle (IdleFlag): finished, with
+nothing pending. While it is idle the alarm keeps its PACE, PAUSE and STALE
+to itself and the wake its RESUME, and both go on watching; once the session
+is busy again, an event still true is reported. No flag means busy, so a
+session that never marks itself idle, or dies mid-task, is woken as before.
 """
 
 from datetime import datetime, timezone
 import os
+from pathlib import Path
+import re
 import shlex
 import sys
 import time
@@ -35,12 +44,56 @@ FRESH = 10 * 60         # seconds a snapshot is good enough to decide on
 STALE_AFTER = 20 * 60   # seconds before the alarm reports lost data
 SAME_WINDOW = 5 * 60    # resets_at jitter between fetches of one window
 
+IDLE_KEEP = 7 * 24 * 3600  # an idle flag left this long by an ended session is removed
+SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
 # (window key, human label) for the two windows paced against.
 WINDOWS = (("five_hour", "5-hour"), ("seven_day", "weekly"))
 
 
 class Unavailable(Exception):
     """Pacing cannot run in this session; the message says why and what works."""
+
+
+class IdleFlag:
+    """Whether one session said it is idle: finished, with nothing pending.
+
+    One file per harness and session under
+    $XDG_STATE_HOME/agent-toolbox/usage-pacing/<harness>/, present only while
+    the session is idle, so the default is busy and sessions never share a
+    flag. A session with no id it can name has no flag, and its watchers
+    behave as if it were always busy.
+    """
+
+    def __init__(self, harness, session, env=None):
+        env = os.environ if env is None else env
+        state = Path(env.get("XDG_STATE_HOME") or Path(env.get("HOME") or Path.home()) / ".local" / "state")
+        self.dir = state / "agent-toolbox" / "usage-pacing" / harness
+        self.session = session if session and SESSION_ID.match(session) else None
+        self.path = self.dir / f"{self.session}.idle" if self.session else None
+
+    def idle(self):
+        return self.path is not None and self.path.exists()
+
+    def set_idle(self, now=None):
+        now = time.time() if now is None else now
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(f"{iso(now)}\n")
+        # flags of sessions that ended idle long ago
+        for old in self.dir.glob("*.idle"):
+            try:
+                if old != self.path and now - old.stat().st_mtime > IDLE_KEEP:
+                    old.unlink()
+            except OSError:
+                pass   # another session's cleanup got there first
+
+    def set_busy(self):
+        if self.path is not None:
+            self.path.unlink(missing_ok=True)
+
+
+def never_idle():
+    return False
 
 
 class Snapshot:
@@ -242,7 +295,9 @@ def stale_message(snap, now, error, cmd_fn=command):
 
 # ── Shared watcher loops ─────────────────────────────────────────────
 
-def run_alarm(usage, args, pause_action, cmd_fn=command):
+def run_alarm(usage, args, pause_action, cmd_fn=command, idle=never_idle):
+    """Exit with the first event, unless the session is idle: then keep it to
+    itself and watch on, so a line crossed while idle is reported once busy."""
     advised = parse_time(args.advised) if args.advised else None
     if args.advised and advised is None:
         raise Unavailable(f"--advised {args.advised!r} is not an ISO 8601 time")
@@ -252,27 +307,36 @@ def run_alarm(usage, args, pause_action, cmd_fn=command):
         now = time.time()
         snap = usage.load()
         event = alarm_event(snap, now, advised)
-        if event:
+        if event and not idle():
             name, key = event
             print(pace_message(snap, now, cmd_fn=cmd_fn) if name == "PACE"
                   else pause_message(snap, now, key, args.margin, pause_action, cmd_fn=cmd_fn))
             return
         if snap is not None and snap.age(now) <= FRESH:
             was_fresh = True
-        elif was_fresh and snap is not None and snap.age(now) > STALE_AFTER:
+        elif was_fresh and snap is not None and snap.age(now) > STALE_AFTER and not idle():
             print(stale_message(snap, now, usage.last_error(), cmd_fn=cmd_fn))
             return
         time.sleep(args.poll)
 
 
-def run_wake(usage, args, resume_action, cmd_fn=command):
+def run_wake(usage, args, resume_action, cmd_fn=command, idle=never_idle):
     """Wait for a window at the pause line, then for its reset plus the margin.
 
     Detection accepts a snapshot of any age, because a window past its pause
     line with its release still ahead is true however old the reading is, and
     the wake must never exit early: a session blocked by its limit could not
-    re-arm it.
+    re-arm it. A release that finds the session idle has nothing to resume:
+    the wake keeps it to itself and waits for the next pause, staying armed.
     """
+    while True:
+        lines = _wake_once(usage, args, resume_action, cmd_fn)
+        if not idle():
+            print("\n".join(lines))
+            return
+
+
+def _wake_once(usage, args, resume_action, cmd_fn):
     while True:
         usage.refresh()
         now = time.time()
@@ -308,4 +372,4 @@ def run_wake(usage, args, resume_action, cmd_fn=command):
         f"  {cmd_fn('wake')}",
         f"  {cmd_fn('alarm')}",
     ]
-    print("\n".join(lines))
+    return lines
