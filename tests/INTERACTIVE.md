@@ -531,3 +531,22 @@ lands the same commits as `other`.
 **Fanout:** a two-seat fanout whose brief asks for a committed change. After `run`, `git branch --list 'convene/*'` is empty;
 `convene land NAME --seat SEAT` refuses naming `convene seal`; after
 seal, judgment and unseal it creates `convene/NAME/SEAT`.
+
+**Observed on Linux, 2026-12-10:** all three harnesses under the enforced
+tier (`codex/gpt-6-luna`, `agy/gemini-4-hydrogen-high`,
+`claude/claude-haiku-5-5`), plus a fanout of Haiku and Luna. Every
+delegated ask committed in its clone and landed `convene/NAME` authored
+by the repository's configured user; Codex's `launch.json` named
+`<workspace>/repo/.git` as a writable root. Each follow-up moved the
+branch (`moved … (was <sha>)`). With each branch checked out in a
+worktree, the next follow-up answered, exited 1 with the `checked out in
+a worktree` line, and left the branch and the worktree's files
+untouched; `land --branch` then created the new name with all three
+commits. The operator's `main`, HEAD and working tree never changed. The
+fanout made no branch, `land` refused until unseal, and `land --seat
+one` created `convene/NAME/one`. Two trailer findings: the Codex seat
+wrote `Assisted-by: Codex (gpt-6.2-sol)` while serving `gpt-6-luna`, and
+the agy seat wrote the display name `Gemini 4 Hydrogen` rather than the
+API id; only Claude's trailer matched its receipt. In the fanout, the
+Claude attempt's post and report quoted its own trailer, naming its
+model beside its letter, so the round was not read blind.
