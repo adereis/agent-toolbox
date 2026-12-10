@@ -110,7 +110,16 @@ moves the branch only while it still holds what convene last put there: a
 branch you moved, or one checked out in any worktree, is left alone, the
 ask exits 1, and `convene land NAME --branch OTHER` lands the same
 commits under another name. Work the seat left uncommitted is not on the
-branch; the result names the `changes.patch` that holds it all. Several
+branch; the result names the `changes.patch` that holds it all.
+
+The seat writes its own commit messages, so convene tells it the credit
+to use when the project asks for one: `Codex (gpt-6-luna)` for a seat
+whose model resolved at prepare, or the versioned id its session reports
+for a seat named by a family alias, as Claude's `haiku` is. Each landing
+then reads the new commits' `Assisted-by:` trailers and prints a `!` line
+for every commit whose credit no receipt of that seat proves, naming
+both. It never rewrites the seat's commits; correct the trailer when you
+merge. Several
 delegated asks can run at once, each in its own clone with its own branch.
 
 ## Which entry points a session reaches by itself
@@ -542,7 +551,10 @@ land NAME --seat SEAT` lands the chosen attempt once its round is
 unsealed. A branch is created when absent and moved only while it still
 holds the run's last landing, and one checked out in any worktree is
 never moved. A refused landing is printed with the command that lands
-the commits under another `--branch`.
+the commits under another `--branch`. A blind seat is told to keep its
+model, harness and vendor out of its post and files, because a credit
+quoted beside a letter is the key; its commit messages, which the sealed
+reader never sees, keep the credit the project asks for.
 
 ## Personas and instruments
 

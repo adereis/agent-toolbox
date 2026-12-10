@@ -74,6 +74,53 @@ class LandTests(unittest.TestCase):
         roots = next(a for a in argv if a.startswith("sandbox_workspace_write.writable_roots="))
         self.assertTrue(roots.endswith('/repo/.git"]'), roots)
 
+    def test_the_prompt_names_the_exact_credit_and_landing_checks_it(self):
+        code, text = self.cli("ask", "codex/sol", "--clone", "[[stub:commit-credit]] Add it.",
+                              "--name", "right")
+        self.assertEqual(code, 0, text)
+        prompt = (runs.resolve("right", self.box.project) / "records/codex/r001/prompt.md").read_text()
+        self.assertIn("credit yourself as exactly `Codex (gpt-5.6-sol)`", prompt)
+        self.assertEqual(self.box.git("log", "-1", "--format=%(trailers:key=Assisted-by,valueonly)",
+                                      "convene/right").strip(), "Codex (gpt-5.6-sol)")
+        self.assertNotIn("credits", text.split("branch:", 1)[1].split("next:")[0],
+                         "a matching credit raises nothing")
+        code, text = self.cli("ask", "codex/sol", "--clone",
+                              "[[stub:commit-credit-wrong]] Add it.", "--name", "wrong")
+        self.assertEqual(code, 0, text)
+        sha = self.box.git("rev-parse", "--short", "convene/wrong").strip()
+        self.assertIn(f"! codex: commit {sha} credits Codex (gpt-0-guessed), but its receipts "
+                      "prove Codex (gpt-5.6-sol); fix the trailer before merging", text)
+        self.assertIn("Codex (gpt-0-guessed)", self.box.git("log", "-1", "convene/wrong"),
+                      "the seat's commit is reported, never rewritten")
+        code, text = self.cli("land", "wrong", "--branch", "again")
+        self.assertEqual(code, 0, text)
+        self.assertIn(f"! codex: commit {sha} credits Codex (gpt-0-guessed)", text)
+
+    def test_a_family_alias_seat_is_told_to_use_its_versioned_id(self):
+        root, _ = plan.prepare(self.box.plan(
+            kind="room", scope="clone", tools="write",
+            seats=[{"id": "drafter", "persona": "archie-tecture"}],
+            brief={"text": "Draft it."}), project_root=self.box.project)
+        start = (runs.environment(root, read(root / "plan.json")) / "work/drafter/START.md").read_text()
+        self.assertIn("credit yourself as `Claude Code (<model-id>)`, with the exact versioned "
+                      "API id your session reports you are served as, never a family alias "
+                      "such as `opus`", start)
+        self.assertNotIn("never name your model", start, "a room seat is not read blind")
+
+    def test_a_fanout_attempt_keeps_its_identity_out_of_what_is_sealed(self):
+        root, frozen = plan.prepare(self.box.plan(
+            kind="fanout",
+            seats=[{"id": "one", "persona": "connie-tinuity"},
+                   {"id": "two", "persona": "archie-tecture", "harness": "codex",
+                    "model": "sol"}],
+            brief={"text": "Implement it."}), project_root=self.box.project)
+        for seat in ("one", "two"):
+            with self.subTest(seat=seat):
+                start = (runs.environment(root, frozen) / "work" / seat / "START.md").read_text()
+                self.assertIn("never name your model, your harness or its vendor in your post",
+                              start)
+                self.assertIn("goes in your commit messages only", start)
+
     def test_a_follow_up_moves_the_branch_on(self):
         self.assertEqual(self.cli("ask", "codex", "--clone", "[[stub:commit-only]] Start.",
                                   "--name", "task")[0], 0)

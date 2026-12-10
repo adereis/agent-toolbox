@@ -519,7 +519,11 @@ commit fails); the result prints `branch: convene/NAME created <sha>, 1
 commit(s) on <base>` and exits 0; `git log <base>..convene/NAME` in the
 scratch repository shows the commit authored by the repository's
 configured user, with the trailer the seat wrote; the operator's HEAD,
-current branch and working tree are unchanged.
+current branch and working tree are unchanged. The seat's `prompt.md`
+names its credit (``credit yourself as exactly `Codex (<id>)` ``, or the
+versioned-id instruction for Claude's alias), and the trailer matches the
+receipt's `served` model; a commit whose trailer does not is named on a
+`! … credits …, but its receipts prove …` line.
 
 **Follow-up:** `convene ask --to NAME "Also cover <edge case>."` moves the
 branch on (`branch: convene/NAME moved … (was <sha>)`). Then
@@ -528,7 +532,9 @@ exits 1 naming `convene land NAME --branch NAME`, with the checked-out
 branch and its files untouched; `convene land NAME --branch other`
 lands the same commits as `other`.
 
-**Fanout:** a two-seat fanout whose brief asks for a committed change. After `run`, `git branch --list 'convene/*'` is empty;
+**Fanout:** a two-seat fanout whose brief asks for a committed change,
+under `context = "project"` so the trailer rule applies. No post or
+report under `sealed/` names a model, harness or vendor. After `run`, `git branch --list 'convene/*'` is empty;
 `convene land NAME --seat SEAT` refuses naming `convene seal`; after
 seal, judgment and unseal it creates `convene/NAME/SEAT`.
 
@@ -550,3 +556,16 @@ the agy seat wrote the display name `Gemini 4 Hydrogen` rather than the
 API id; only Claude's trailer matched its receipt. In the fanout, the
 Claude attempt's post and report quoted its own trailer, naming its
 model beside its letter, so the round was not read blind.
+
+**Rerun on Linux, 2026-12-10, with the credit fixes:** the same three
+seats and fanout. Every prompt named its credit (`Codex (gpt-6-luna)`,
+`Antigravity (gemini-4-hydrogen)`, and the versioned-id instruction for
+Claude's `haiku`), and all ten landed commits carried a trailer matching
+their receipts, so no credit line was printed. Follow-ups, the
+checked-out refusals, `land --branch` and the fanout's unseal-then-land
+passed again, and the operator's checkout never changed. The blind
+instruction reached both fanout seats, but the Claude attempt still
+quoted its own trailer in its post: Claude Code's commit-attribution
+reminder asked it for a `Co-Authored-By` line, and it explained in the
+post why it left that out. The Codex attempt named nothing. A prompt
+does not keep a blind seat anonymous; this still needs a mechanical fix.

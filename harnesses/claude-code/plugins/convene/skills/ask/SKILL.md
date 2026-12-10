@@ -160,8 +160,11 @@ The result adds lines below the answer:
 - `branch: convene/NAME created <sha>, N commit(s) on <base>` names the
   branch to review. Read it with `git log -p <base>..convene/NAME`, check
   the work and the commit messages as you would a subagent's, then merge,
-  cherry-pick or rewrite it as the user wants. Check each commit's
-  `Assisted-by` trailer against the `served` model on the receipt line.
+  cherry-pick or rewrite it as the user wants.
+- `! SEAT: commit <sha> credits X, but its receipts prove Y` means the
+  seat's `Assisted-by` trailer names a model it was not served. The seat
+  is told its exact credit, and live seats still guessed. Repeat the line,
+  and correct the trailer to Y when you merge or rebase the branch.
 - `! the seat left uncommitted work …` means some of its changes are only
   in the `changes.patch` it names, not on the branch.
 - `no commits: …` means the seat committed nothing, so no branch exists.

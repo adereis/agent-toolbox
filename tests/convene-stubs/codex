@@ -110,7 +110,7 @@ def seat_commits(scenario):
     follow-up has something new to commit. No identity is passed: the commit
     relies on the one the seat's clone was given."""
     import subprocess
-    if scenario not in ("commit-repo", "commit-only"):
+    if scenario not in ("commit-repo", "commit-only", "commit-credit", "commit-credit-wrong"):
         return
     # Started in its workspace (blind) or in the clone itself (project, full).
     repo = "repo" if os.path.isdir("repo") else "." if os.path.basename(os.getcwd()) == "repo" else None
@@ -118,7 +118,15 @@ def seat_commits(scenario):
         return
     with open(os.path.join(repo, "COMMITTED.md"), "a") as handle:
         handle.write("committed by the seat\n")
-    for step in (["add", "-A"], ["commit", "-q", "-m", "seat commit"]):
+    message = "seat commit"
+    # `commit-credit` follows the credit the prompt names, as a seat that
+    # reads it does; `commit-credit-wrong` guesses, as a live seat did.
+    named = re.search(r"credit yourself as exactly `([^`]+)`", prompt)
+    if scenario == "commit-credit" and named:
+        message += f"\n\nAssisted-by: {named.group(1)}"
+    elif scenario == "commit-credit-wrong":
+        message += "\n\nAssisted-by: Codex (gpt-0-guessed)"
+    for step in (["add", "-A"], ["commit", "-q", "-m", message]):
         subprocess.run(["git", "-C", repo, *step], capture_output=True)
     if scenario == "commit-repo":
         with open(os.path.join(repo, "app.py"), "a") as handle:

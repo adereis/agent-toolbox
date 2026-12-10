@@ -278,6 +278,35 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
     return seat
 
 
+def _credit_text(seat):
+    """How a clone seat credits itself when the project asks for a model trailer.
+
+    Left to itself, a live Codex seat credited a model of another family
+    and an Antigravity seat a display name; only the engine knows the id
+    the receipt will verify. A family alias (Claude's `haiku`) resolves only
+    when the CLI serves it, so that seat is told which id to use instead of
+    given one. A blind seat must also keep its identity out of what the
+    sealed reader sees; a commit message is not part of a letter.
+    """
+    harness = harnesses.get(seat["harness"])
+    if harnesses.is_family(seat["model"]):
+        credit = (f"`{harness.product} (<model-id>)`, with the exact versioned API id your "
+                  f"session reports you are served as, never a family alias such as "
+                  f"`{seat['model']}` or a display name")
+    else:
+        credit = (f"exactly `{harness.product} ({harness.credited_model(seat['model'])})`: "
+                  "that is the model you are served as, so never a family name, a display "
+                  "name or another version")
+    text = ("If this project's conventions ask a commit to credit the model that wrote it, "
+            f"as an `Assisted-by:` trailer does, credit yourself as {credit}.")
+    if seat["visibility"] == "blind":
+        text += (" Your attempt is read without knowing who made it, so never name your "
+                 "model, your harness or its vendor in your post or in any file you hand in; "
+                 "a credit the conventions require goes in your commit messages only, which "
+                 "that reader does not see.")
+    return text + "\n\n"
+
+
 def _start_text(plan, seat, common, private):
     """The standing assignment: who they are, what they were given, what to
     produce. Deliberately silent about promotion and the controller; a seat
@@ -355,6 +384,7 @@ def _start_text(plan, seat, common, private):
                  "your post as a patch against where you started. Files git does not "
                  "ignore are collected too, build output and caches included, so delete "
                  "any you do not mean to submit.\n\n")
+        text += _credit_text(seat)
     if plan.get("instrument") and seat["visibility"] != "sealed" and seat["id"] != synthesizer:
         # The judge and the synthesizer are told what to produce by their own
         # phase's instruction; the others' instrument would ask them to do

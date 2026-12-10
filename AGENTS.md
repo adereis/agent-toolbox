@@ -264,7 +264,14 @@ refused landing never unpublishes a round; it is a trail event and a
 `!` line naming `--branch`. Codex's `workspace-write` mounts every
 `.git` under a writable root read-only, so a Codex clone seat names its
 clone's `.git` as a writable root of its own; without it the seat edits
-but never commits.
+but never commits. Live seats credited a model they were not served, so
+a clone seat's start text names its exact credit (`_credit_text`), and
+every landing compares the new commits' `Assisted-by:` values with the
+credits the seat's receipts prove, as `export` reads them, and prints a
+`!` line per commit that matches none. Landing reports a wrong credit and
+never rewrites a seat's commit. A blind clone seat is also told to keep
+its identity out of its post and files: a fanout attempt that quoted its
+own trailer named its model beside its letter.
 
 A fanout's judge seat sees copies of the sealed letters and nothing else
 of the run. It never gets the key or `seal.json`, and never the board,

@@ -222,7 +222,8 @@ def _delegated(root, plan, seat_id, n):
         landing_ = {"seat": seat_id, "status": "moved" if landed.get("previous") else "created",
                     "branch": landed["branch"], "tip": landed["tip"],
                     "previous": landed.get("previous"), "base": plan["base_commit"],
-                    "count": landed.get("commits", 0)}
+                    "count": landed.get("commits", 0), "credits": landed.get("credits"),
+                    "wrong_credits": landed.get("wrong_credits")}
     elif made and made.get("tip"):
         # Promoted with nothing new to land: the branch already held it.
         landing_ = {"seat": seat_id, "status": "current", "tip": made["tip"],
@@ -281,7 +282,7 @@ def _delegated_lines(delegated, status):
     lines = []
     landed = delegated["landing"]
     if landed:
-        lines.append(landing.describe(landed))
+        lines += landing.describe(landed)
     else:
         lines.append(f"no commits: the seat committed nothing on {delegated['base'][:9]}, "
                      "so no branch was made")

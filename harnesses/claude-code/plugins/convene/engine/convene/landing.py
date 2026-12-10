@@ -18,14 +18,20 @@ there. It is created when absent and moved when it still points at this
 run's last landing (even when the seat rewrote its history, since nobody
 else built on that tip); a branch the operator moved, or one checked out
 in any worktree, is left alone and the landing is refused by name.
+
+A seat writes its own commit messages, credits included, and a live seat
+named a model it was not served. Each landing therefore reads the
+`Assisted-by:` trailers of the commits it brings and names every commit
+whose credits match none the seat's receipts prove. It reports; it never
+rewrites a commit the seat made.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from convene import board, runs, seal, workspace
-from convene.storage import event, trail
+from convene import board, harnesses, runs, seal, workspace
+from convene.storage import event, read, trail
 
 PREFIX = "convene"
 
@@ -61,6 +67,38 @@ def _checked_out(project, ref):
 def _last_landed(root, branch):
     rows = [r for r in trail(root) if r.get("event") == "landed" and r.get("branch") == branch]
     return rows[-1]["tip"] if rows else None
+
+
+def proven_credits(root, plan, seat_id):
+    """The `Product (model-id)` credits the seat's answered receipts prove, as export names them."""
+    seat = next(s for s in plan["seats"] if s["id"] == seat_id)
+    harness = harnesses.get(seat["harness"])
+    credits = set()
+    for path in (Path(root) / "records" / seat_id).glob("r[0-9][0-9][0-9]/receipt.json"):
+        got = read(path)
+        if got.get("status") == "answered" and got.get("model"):
+            credits.add(f"{harness.product} ({harness.credited_model(got['model'])})")
+    return sorted(credits)
+
+
+def wrong_credits(project, base, tip, proven):
+    """Commits in base..tip whose `Assisted-by:` values name none of `proven`.
+
+    A commit with no such trailer is not named: a project that asks for no
+    credit has none to get wrong. With nothing proven (no receipt named its
+    model) there is nothing to check against, and nothing is named.
+    """
+    if not proven:
+        return []
+    listing = workspace.git(project, "log", "--format=%h%x00%(trailers:key=Assisted-by,"
+                            "valueonly,separator=%x01)%x1e", tip, f"^{base}")
+    wrong = []
+    for record in listing.split("\x1e"):
+        sha, _, values = record.strip("\n").partition("\x00")
+        says = [v.strip() for v in values.split("\x01") if v.strip()]
+        if sha and says and not set(says) & set(proven):
+            wrong.append({"commit": sha, "says": says})
+    return wrong
 
 
 def latest_round(root, seat_id):
@@ -128,10 +166,13 @@ def land(root, *, seat=None, round_number=None, branch=None, automatic=False):
     workspace.git(project, "update-ref", "-m",
                   f"convene: land {plan['name']} {seat} round {n}", ref, tip, current or "")
     commits = workspace.git(project, "log", "--format=%h %s", tip, f"^{plan['base_commit']}")
+    proven = proven_credits(root, plan, seat)
+    wrong = wrong_credits(project, plan["base_commit"], tip, proven)
     done = {**done, "status": "moved" if current else "created",
-            "commits": commits.splitlines()}
+            "commits": commits.splitlines(), "credits": proven, "wrong_credits": wrong}
     event(root, round=n, seat=seat, event="landed", branch=name, tip=tip, previous=current,
-          commits=len(done["commits"]), automatic=automatic)
+          commits=len(done["commits"]), credits=proven, wrong_credits=wrong,
+          automatic=automatic)
     return done
 
 
@@ -158,9 +199,13 @@ def after_round(root, plan, n):
 
 
 def describe(result):
-    """One line for a landing, as `run`, `round`, `ask` and `land` print it."""
+    """The lines for a landing, as `run`, `round`, `ask` and `land` print them.
+
+    The branch first, then a `!` line for each commit whose credit no
+    receipt proves, naming what it says and what it should say.
+    """
     if result["status"] == "refused":
-        return f"! {result['seat']}: commits not landed: {result['error']}"
+        return [f"! {result['seat']}: commits not landed: {result['error']}"]
     count = result.get("count", len(result.get("commits") or []))
     what = {"created": "created", "moved": "moved", "current": "already at"}[result["status"]]
     line = f"branch: {result['branch']} {what} {result['tip'][:9]}"
@@ -168,4 +213,10 @@ def describe(result):
         line += f", {count} commit(s) on {result['base'][:9]}"
     if result["status"] == "moved":
         line += f" (was {result['previous'][:9]})"
-    return line
+    lines = [line]
+    proven = " or ".join(result.get("credits") or [])
+    for item in result.get("wrong_credits") or []:
+        lines.append(f"! {result['seat']}: commit {item['commit']} credits "
+                     f"{'; '.join(item['says'])}, but its receipts prove {proven}; fix the "
+                     "trailer before merging")
+    return lines

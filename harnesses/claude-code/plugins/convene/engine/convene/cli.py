@@ -399,7 +399,8 @@ def _unmade(published):
 
 def _landed(published):
     """One line per landing a round made, indented under the round's line."""
-    return [f"  {landing.describe(r)}" for r in (published or {}).get("landed") or []]
+    return [f"  {line}" for r in (published or {}).get("landed") or []
+            for line in landing.describe(r)]
 
 
 def _run(args, project):
@@ -556,9 +557,12 @@ def dispatch(args):
         if args.json:
             print(json.dumps(result, indent=2))
             return 0
-        print(f"{result['seat']} round {result['round']}: {landing.describe(result)}")
+        first, *warnings = landing.describe(result)
+        print(f"{result['seat']} round {result['round']}: {first}")
         for line in result.get("commits") or []:
             print(f"  {line}")
+        for line in warnings:
+            print(line)
         return 0
     if args.command == "extend":
         allowed = board_.extend(runs.resolve(args.run, project), args.rounds)
