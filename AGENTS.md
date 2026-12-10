@@ -341,6 +341,21 @@ with an isolated home under `~/tmp`; a scenario is chosen by a
 where `bwrap` exists. macOS paths are implemented as breadcrumbs and
 unit-tested by patching the platform until someone runs them there.
 
+## Statusline plugin
+
+`harnesses/claude-code/plugins/statusline/` is a mod, a plugin of function
+hooks, that draws the agent panel rows; the main line stays the
+`statusline.sh` command in `harnesses/claude-code/settings/`. It exists
+because Claude Code deprecated `subagentStatusLine` in favor of mods, and
+the main `statusLine` setting carries no such notice, so the main line
+moves into this plugin only when it does or a mod-only feature earns it.
+The row's colors and thresholds (`tierColor`, `effortColor` in
+`hooks/rows.ts`) mirror `tier_color` and `effort_color` in the script;
+change both together. Its tests are TypeScript under `claude plugin test`,
+and `tests/test_statusline_plugin.py` runs them with
+`claude plugin validate --strict`, which is what fails on a type error:
+plain `validate` reports one as a warning and exits 0.
+
 ## Portability
 
 Consumers run Linux and macOS. Implement the platform you can test, and make

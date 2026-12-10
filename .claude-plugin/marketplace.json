@@ -13,6 +13,12 @@
       "description": "One-question asks and multi-seat panels, rooms and fanouts over native coding-agent CLIs, with isolation tiers and receipts.",
       "version": "0.9.5",
       "source": "./harnesses/claude-code/plugins/convene"
+    },
+    {
+      "name": "statusline",
+      "description": "Status line mod: the agent panel below the prompt as aligned columns of name, type, model, effort, context fill, tokens, elapsed time and task.",
+      "version": "0.1.0",
+      "source": "./harnesses/claude-code/plugins/statusline"
     }
   ]
 }

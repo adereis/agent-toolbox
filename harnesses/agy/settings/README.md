@@ -42,7 +42,7 @@ The ASCII `@18:30` represents the reset-time header; the terminal uses a clock-a
 - **No quota sidecar script**: All quota buckets arrive directly in the `statusLine` JSON payload, so no OAuth polling script is needed.
 - **Live terminal width in JSON**: Uses `.terminal_width` from the payload directly (with `$COLUMNS` as fallback).
 - **Active CLI modes**: Includes `cycle` and `sandbox` columns when active, because a custom `statusLine` replaces Antigravity's built-in status line by default.
-- **No `--subagent` mode**: Antigravity renders subagent rows natively above the prompt instead of via a separate `subagentStatusLine` hook.
+- **No agent panel rows**: Antigravity renders subagent rows natively above the prompt, so it has no counterpart to Claude Code's [statusline plugin](../../claude-code/plugins/statusline/README.md).
 
 ### Installation
 

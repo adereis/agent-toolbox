@@ -423,30 +423,45 @@ Python tests. The skill validator and diff whitespace check also passed.
 The public archive fetch covered 0.2.0 through 0.160.0. Tests left the
 real digest baseline unchanged.
 
-## IT-15: Agent panel rows from the status line
+## IT-15: Agent panel rows from the statusline plugin
 
-**Setup:** in a trusted workspace, start a throwaway session that adds only
-the subagent setting, so the user's own configuration stays untouched:
+**Setup:** in a trusted workspace, start a throwaway session that loads the
+plugin from the checkout and leaves the user's configuration untouched. A
+`subagentStatusLine` still in the user's settings does not change the
+result: the mod's body replaces whatever that command drew.
 
 ```bash
-claude --model haiku --debug-file ~/tmp/subagent-rows.log --settings \
-  '{"subagentStatusLine":{"type":"command","command":"<checkout>/harnesses/claude-code/settings/statusline.sh --subagent"}}'
+claude --model haiku --debug-file ~/tmp/agent-rows.log \
+  --plugin-dir <checkout>/harnesses/claude-code/plugins/statusline
 ```
 
 **Action:** in one message, ask for two background agents: an `Explore`
 agent named `scout` and an unnamed `general-purpose` agent. Give each
-several files to read so both stay alive across a few panel refreshes.
-Do not give them a standalone `sleep`, which the harness may block.
+several files to read so both stay alive across a few seconds. Do not give
+them a standalone `sleep`, which the harness may block.
 
 **Expected:** the agent panel shows one aligned row per agent. The named
 agent reads `scout  Explore`, and the unnamed one is named by its type.
-The model shows as a display name such as `Haiku 5.5`. Context fill, token
-count and elapsed time advance on each refresh, about every five seconds.
-When one agent finishes, its row leaves the panel, and on the next refresh
-the surviving row drops any padding the finished row had forced. The debug
-log has no `subagentStatusLine exited`, `non-JSON` or `invalid schema` line.
+The model shows as a display name such as `Haiku 5.5`. Elapsed time moves
+every second while an agent runs; context fill and token count advance as
+the agent works. When one agent finishes, the surviving row drops any
+padding the finished row had forced. The debug log has no
+`statusline: ui.render hook skipped` line.
 
 **Teardown:** exit the session and delete the debug log.
+
+**Observed on Linux, 2026-12-10, Claude Code 2.1.345:** two background
+agents drew aligned rows (`Explore  Haiku 5.5  7%  73k  4s  …` over
+`general-purpose  Haiku 5.5  7%  73.4k  4s  …`). A longer agent's elapsed
+cell advanced every second, and the debug log showed the mod redrawing
+about once a second while it ran and only on Claude Code's five-second
+refresh once no agent ran. The log held no `ui.render hook skipped` line.
+The `scout` name could not be exercised: that session's Agent tool took no
+name, so the named-agent cells rest on the plugin's unit tests.
+
+The rows were first drawn by `statusline.sh --subagent` through the
+`subagentStatusLine` setting, which Claude Code later deprecated in favor of
+mods. That earlier run, kept for its finding about finished rows:
 
 **Observed on Linux, 2026-10-07, Claude Code 2.1.293:** rows rendered as
 expected, with context fill rising from 3% to 5% and elapsed time from 0s

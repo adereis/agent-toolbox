@@ -66,7 +66,8 @@ session.
 | Release digest against local configuration | Claude Code | [Utilities](harnesses/claude-code/scripts/README.md#claude-code-whats-newpy) |
 | Release digest against local configuration | Codex | [Release digest](harnesses/codex/README.md#release-digest) |
 | Release digest against local configuration | Antigravity (`agy`) | [Antigravity integration](harnesses/agy/README.md#release-digest-agy-whats-newpy) |
-| Statusline, agent panel rows, and quota display | Claude Code | [Settings](harnesses/claude-code/settings/README.md) |
+| Statusline and quota display | Claude Code | [Settings](harnesses/claude-code/settings/README.md) |
+| Agent panel rows as aligned columns (a mod) | Claude Code plugin | [statusline plugin](harnesses/claude-code/plugins/statusline/README.md) |
 | Two-row columnar statusline and quota display | Antigravity (`agy`) | [Settings](harnesses/agy/settings/README.md) |
 | Hooks | Claude Code | [Hooks](harnesses/claude-code/hooks/README.md) |
 | Usage pacing: advise at 50% of the 5-hour limit, pause near a limit, resume after the reset | Claude Code, Antigravity (`agy`), Codex CLI on a subscription | [Claude Code](harnesses/claude-code/scripts/README.md#claude-code-usage-pacingpy), [Antigravity](harnesses/agy/README.md#usage-pacing-agy-usage-pacingpy), [Codex CLI](harnesses/codex/README.md#usage-pacing) |

@@ -152,10 +152,17 @@ marketplace manifest, so a checkout is a local marketplace:
 ```bash
 claude plugin marketplace add /path/to/agent-toolbox
 claude plugin install convene@agent-toolbox
+claude plugin install statusline@agent-toolbox
 
 # Development: load the checkout in place, without installing
 claude --plugin-dir /path/to/agent-toolbox/harnesses/claude-code/plugins/convene
 ```
+
+`statusline` is a mod, a plugin of function hooks: it draws the agent
+panel rows beside the `statusline.sh` command that the `settings`
+component links. Installing it replaces the `subagentStatusLine` setting,
+which Claude Code deprecated in favor of mods; delete that entry from
+`~/.claude/settings.json` once the plugin is installed.
 
 Codex does not load Claude Code plugins. It reaches the same engine
 directly: the `commands` component puts `convene` on `PATH`, and the Codex

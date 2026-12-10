@@ -1,0 +1,13 @@
+{
+  "name": "statusline",
+  "description": "Status line mod: draws the agent panel below the prompt as aligned columns (name, type, model, effort, context fill, tokens, elapsed, task).",
+  "version": "0.1.0",
+  "author": {
+    "name": "Ademar Reis"
+  },
+  "keywords": [
+    "statusline",
+    "subagents",
+    "mod"
+  ]
+}
