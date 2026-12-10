@@ -9,14 +9,14 @@
 # Phases add up to `rounds`. A phase may seat a subset (the rest listen),
 # ask for a deliverable file (written to outbox/NAME beside the post, so
 # every seat it seats needs tools = "write"), add an instruction, or set a
-# post length. A clone seat's changes are
-# captured automatically as changes.patch on every round it acts.
+# post length. A clone seat's changes are captured as changes.patch on
+# every round it acts, and its commits land as the branch convene/<name>.
+# A room is read attributed, a visibility = "blind" seat included.
 
 schema = 1
 kind = "room"
 title = "Design and draft the change"
 rounds = 4
-jobs = 1
 post_length = 400             # words per post; a phase may override with `length`
 
 harness = "claude"

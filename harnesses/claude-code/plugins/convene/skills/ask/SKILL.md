@@ -95,7 +95,7 @@ convene ask agy --context blind --file ~/tmp/review.diff \
 
 Put a question with quotes, backticks or several
 paragraphs in a file and pass `-` to read it from standard input:
-`convene ask codex/sol - < question.md`.
+`convene ask codex/sol --context blind - < question.md`.
 
 ## Running it
 

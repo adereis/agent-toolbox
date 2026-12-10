@@ -68,10 +68,15 @@ def resolve_model(model, real_home=None):
 
 
 # Overrides the operator's settings for the seat only: pins the output style
-# (an Explanatory style makes the model teach instead of answer) and stops
-# lifecycle hooks from running inside a seat unless its context is full.
+# (an Explanatory style makes the model teach instead of answer), stops
+# lifecycle hooks from running inside a seat unless its context is full, and
+# turns off the attribution Claude Code adds to commits and pull requests in
+# every context. A model is never a co-author, and a seat told to add a
+# `Co-Authored-By` line explained declining it in its fanout post, naming
+# its model beside its letter. Empty strings rather than `false`, which
+# builds before 2.1.281 reject along with the rest of the settings.
 def settings_flag(seat):
-    pinned = {"outputStyle": "default"}
+    pinned = {"outputStyle": "default", "attribution": {"commit": "", "pr": ""}}
     if not opened(seat, "hooks"):
         pinned["disableAllHooks"] = True
     return ["--settings", json.dumps(pinned)]
@@ -96,6 +101,7 @@ KEYCHAIN_HINT = 'security find-generic-password -s "Claude Code-credentials" -w'
 class Claude(Harness):
     name = "claude"
     product = "Claude Code"
+    identity_names = ("Claude", "Anthropic")
     home_name = ".claude"
     # What a seat gets when the plan names no model: a family, never a version.
     default_model = "opus"

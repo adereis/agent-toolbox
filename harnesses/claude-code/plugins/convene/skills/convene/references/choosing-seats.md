@@ -49,7 +49,8 @@ the machine has (`enforced` on Linux with bubblewrap, else
 `private-home`), and its receipt names it. When a seat fails in the jail
 but its CLI works by hand, run `convene doctor --live HARNESS`.
 
-**Cost.** Seats run one at a time by default. Put a cheap seat first
-when the brief is new: a broken assignment is found by whichever seat
-runs first, and that seat should be the one it costs least to throw
-away.
+**Cost.** Up to two seats of one harness run at once (`per_harness`),
+and harnesses run side by side. When the brief is new, set `jobs = 1`
+and put a cheap seat first: a broken assignment is found by whichever
+seat runs first, and that seat should be the one it costs least to
+throw away.

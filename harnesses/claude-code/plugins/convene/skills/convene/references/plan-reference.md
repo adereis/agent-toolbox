@@ -7,7 +7,7 @@ annotated template is `templates/panel.toml`.
 | Field | Default | Meaning |
 |---|---|---|
 | `schema` | 1 | plan format version |
-| `kind` | `panel` | `panel`, `room` or `fanout`; a fanout fixes `visibility = "blind"`, `scope = "clone"`, `tools = "write"`; when it declares no phases its one attempt phase asks for `report.md` |
+| `kind` | `panel` | `panel`, `room` or `fanout`; a fanout fixes `visibility = "blind"`, `scope = "clone"`, `tools = "write"` on every attempt seat (a seat that overrides one is refused), and is the only kind read sealed; when it declares no phases its one attempt phase asks for `report.md` |
 | `title` | required | shown in status and export |
 | `rounds` | 1 | rounds to play; phases must add up to it |
 | `post_length` | 400 | words per post; a phase may override with `length` |
@@ -19,7 +19,7 @@ annotated template is `templates/panel.toml`.
 | `tools` | `read` | seat default: `none`, `read`, `write` |
 | `web` | `true` | seat default: web search and fetch; `false` closes them (`prepare --no-web`); a seat with `tools = "none"` has none |
 | `images` | `false` | seat default: image generation (agy, codex; Claude has none unless an MCP server of the operator's makes images under `context = "full"`) (`prepare --images`) |
-| `visibility` | `board` | seat default: `board` or `blind`; matters from round 2 |
+| `visibility` | `board` | seat default: `board` or `blind` (never reads the board, so its position stays independent; read attributed except in a fanout); matters from round 2 |
 | `scope` | `none` (`repo` for a panel, and for an ask in a checkout) | what files the seat sees: `none`, `repo` (the repository read-only), `clone` (a private clone of it; needs `tools = "write"`) |
 | `compaction` | `forbid` | `forbid` pins the whole context window; `allow` lets the harness compact |
 | `persona` | none | seat default persona id |
@@ -37,7 +37,7 @@ annotated template is `templates/panel.toml`.
 | `seats[].context`, `seats[].args`, `seats[].env` | plan default | this seat's own; `args` are for its own harness |
 | `phases` | one phase | list of `{ name, rounds, seats?, deliverable?, instruction?, length? }`; a `deliverable` is a file, so every seat the phase seats needs `tools = "write"` |
 | `stop_novelty`, `stop_closing` | 55.0, 0.75 | convergence thresholds for an unphased room |
-| `judgment.by` | `operator` | fanout only: `operator`, or a seat id: that seat acts alone in one extra round after the attempts, sees only the lettered attempts (never the key, the board or the repository), and its post is filed as the round's `judgment.md`; it takes `scope = "none"` (the default) or `"repo"` and may not act in any declared phase |
+| `judgment.by` | `operator` | fanout only: `operator`, or a seat id: that seat acts alone in one extra round after the attempts, sees only the lettered attempts (never the key or the board, and the repository only with `scope = "repo"`), and its post is filed as the round's `judgment.md`; it takes `scope = "none"` (the default) or `"repo"` and may not act in any declared phase |
 | `synthesis.by` | `operator` | `operator`, or a seat id: that seat acts alone in one extra final round, sees the board, and its post is the synthesis; it may not act in any declared phase |
 
 Defaults for every plan come from `$XDG_CONFIG_HOME/agent-toolbox/convene.toml`
@@ -64,10 +64,16 @@ homes/<seat>/{claude,codex,agy}/       private harness homes
 board/posts/<seat>/rNNN.md             promoted posts
 board/made/<seat>/rNNN/<file>          deliverables and changes.patch
 board/rounds/rNNN/{digest.md,digest.json,convergence.json}
-sealed/rNNN/{A,B,...}/                 a blind round's drafts under letters
+board/rounds/rNNN/attributed.md        the operator's copy: headers name harness/served model
+sealed/rNNN/{A,B,...}/                 a fanout round's attempts under letters
 sealed/rNNN/{identity-key.json,seal.json,judgment.md,unsealed.json}
+                                       seal.json's `named` lists letters naming an author;
+                                       unsealed.json's `warnings`, how the round may be read
+sealed/rNNN/{judge-staged.json,judge.json}  the shuffle a judge seat read, and its filed verdict
+sealed/rNNN-previous/judgment-N.md     judgments a `seal --force` set aside
 records/<seat>/state.json
 records/<seat>/rNNN/{prompt.md,launch.json,events.jsonl,stderr.log,receipt.json,answer.md}
+records/<seat>/rNNN/commits.bundle     a clone seat's commits since the base, for landing
 records/<seat>/rNNN/attempts/NN/       a quota-stopped attempt, archived whole
 ```
 

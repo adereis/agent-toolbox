@@ -1,7 +1,9 @@
 # Convene
 
-Convene runs several independent AI coding sessions on the same brief and
-brings back what each of them wrote, with a receipt for what actually ran.
+Convene runs independent AI coding sessions on other models' own CLIs: one
+seat that answers a question or carries out a task, or several on the same
+brief. It brings back what each of them wrote, with a receipt for what
+actually ran.
 The seats are native CLIs (`claude -p`, `codex exec`, `agy --print`), each
 with a declared persona, model, tool set and isolation tier. The foreground
 session is the operator: it writes the brief, runs the seats, reads the
@@ -26,15 +28,45 @@ ask delegates a task instead: the seat commits in its own clone and its
 commits come back as a branch, as a subagent's do from a worktree (see
 [Delegate a task](#delegate-a-task)).
 
-## Why a panel rather than a subagent
+## Why a seat rather than a subagent
 
 A subagent shares its parent's model, memory and project instructions. A
-panel seat is a separate process with its own harness home, its own model,
-no MCP servers, no project instruction files, and a receipt that proves it:
+seat is a separate process with its own harness home, its own model, only
+the context the caller chose for it (`blind` carries nothing of the
+caller's world, `full` carries all of it), and a receipt that proves it:
 the served model is read from the harness's own evidence, the tool calls are
 counted, compaction is detected, and the isolation tier is attested. Two
 seats on two vendors' models reviewing the same diff independently is a
 different instrument from one model asked twice.
+
+## Who knows whom
+
+Every run is read attributed except a fanout. An ask's answer, a panel's
+findings, a room's posts and a delegated task's commits are each named by
+the seat and the model that served it, because who said what is part of
+the answer: the synthesis credits "the skeptic (gpt-6-terra)", and a
+delegated commit carries the trailer of the model that wrote it. The
+board's headers, the export and the `unseal` key name the version that
+answered each round, read from its receipt, not the family the plan
+asked for.
+
+A fanout alone is read sealed. Its attempts are lettered A, B, C and
+judged before anyone learns whose they are, because the point is to pick
+an implementation on its merits rather than by its maker. Its attempt
+seats are told to keep their model, harness, maker and persona out of their posts
+and files, and `seal` reports any letter that names one anyway (`! letter
+B names Claude Code, claude-haiku-5-5 in post.md, which may identify its
+author`). A match is a lead, not proof, so the operator reads the letter
+and says whether the judgment was still made blind.
+
+Two other things are called blind, and neither is anonymity.
+`context = "blind"` is what a seat knows: the brief and its materials,
+none of the caller's instructions or memory, so its opinion does not
+inherit the caller's assumptions. A room seat with `visibility = "blind"`
+never reads the board, so its position stays independent of the room's;
+it is still read attributed. Inside a room, seats read each other's posts
+by persona and seat id and never by model, so they argue with a position
+rather than defer to a maker's reputation; the operator sees the models.
 
 ## Ask one model a question
 
@@ -76,7 +108,7 @@ inspect or edit images outside the checkout; the seat sees each as
 cannot see is refused before any model is called), and `--out PATH` collects a
 file written to `outbox/<name>` and copies it to `PATH`, including binary
 images (exiting 1 if the seat answered without writing it). A long question
-can come from standard input: `convene ask codex/sol - < question.md`. The
+can come from standard input: `convene ask codex/sol --context blind - < question.md`. The
 exit status is 0 when the seat answered (and wrote `--out` when requested),
 3 when a provider quota holds the turn, and 1 when it failed. On a hold, the
 `next:` line names `continue` and `promote`, as for any held round.
@@ -112,7 +144,8 @@ ask exits 1, and `convene land NAME --branch OTHER` lands the same
 commits under another name. Work the seat left uncommitted is not on the
 branch; the result names the `changes.patch` that holds it all.
 
-The seat writes its own commit messages, so convene tells it the credit
+A delegated task is attributed like any other ask. The seat writes its own
+commit messages, so convene tells it the credit
 to use when the project asks for one: `Codex (gpt-6-luna)` for a seat
 whose model resolved at prepare, or the versioned id its session reports
 for a seat named by a family alias, as Claude's `haiku` is. Each landing
@@ -274,8 +307,18 @@ $convene land NAME --seat two        # the chosen attempt's commits as convene/N
 
 Until `unseal`, `board`, `usage` and `export` refuse and say why, and
 `status` withholds each seat's duration and tool count: those numbers are
-near-unique per seat and would be the identity key by arithmetic. The key
-file is written at `seal` and never printed before a judgment is on file.
+near-unique per seat and would be the identity key by arithmetic. For the
+same reason `convene follow` refuses an attempt seat, or the synthesizer
+that quotes the attempts, and a fanout's `status --json` leaves out the
+trail rows that name seats; `--reveal` on either looks anyway, and the
+run then records and reports those rounds as not read blind. A reseal
+is refused while a judge seat's held turn is reading the letters. The key file is written at `seal` and never printed before a
+judgment is on file. A judgment belongs to the letters it was written
+against: `seal --force` reshuffles them and moves an existing
+`judgment.md` aside to `sealed/rNNN-previous/`, so `unseal` needs a new
+one. An attempt seat may not override the fanout's visibility, scope or
+tools, and a round where every attempt failed awaits no judgment: `status`
+says so, and a judge seat rests.
 A plan may name a seat as the synthesizer (`[synthesis] by = "ID"`): it
 acts alone in one extra round, sees the board, and posts the synthesis;
 the operator still reads the attempts sealed first.
@@ -292,6 +335,12 @@ directory out of the judge's reach; on any other tier its receipt says
 
 `convene follow NAME SEAT` tails a running seat: what it says, which tools
 it calls, and its stderr when the turn ends; `--thinking` adds reasoning.
+A fanout attempt, or a synthesizer quoting the attempts, is refused
+until the attempts are unsealed, unless `--reveal`, which records those
+rounds as not read blind. `convene
+continue` takes the run lock, as `run` and `promote` do, so a second
+`continue`, or a `promote` or `run` of the same round, is refused while
+it retakes a turn rather than racing it.
 Use `--round N` for a specific turn that has started. A missing turn fails
 immediately with a pointer to `convene status`; it does not wait for a
 future round.
@@ -501,7 +550,12 @@ answered without naming its model is listed to be credited by hand rather
 than guessed. The session that ran the run adds its own line, because no
 receipt records it. Every seat is credited the same way, as drafter, critic,
 reviewer or judge, and none as `Co-authored-by` or `Reviewed-by`: those are
-statements a person makes.
+statements a person makes. A Claude seat therefore asks Claude Code, in
+every context, to add no commit or pull-request attribution of its own
+(`--settings` with `attribution` set to empty strings), so it adds no
+`Co-Authored-By` line. A managed setting outranks `--settings`, so a
+machine whose policy forces attribution still gets it; check a seat's
+commits there.
 
 A provider quota stop holds the round open instead of publishing an absence:
 the seat's turn is recorded as `quota`, with the reset time when the provider
@@ -519,7 +573,7 @@ than one that changed its mind.
 
 From round two a `board` seat finds the previous round's digest under
 `board/round-NNN/digest.md` in its working directory and is told the board
-has moved; a `blind` seat never sees one. Sessions are resumed, so a turn
+has moved; a seat with `visibility = "blind"` never sees one. Sessions are resumed, so a turn
 costs one line of prompt on top of the seat's own context. A seat whose
 earlier turn produced nothing joins cold, is told it missed the opening, and
 is marked `JOINED LATE` in `status`.
@@ -530,7 +584,7 @@ a `deliverable` file written to `outbox/NAME` beside the post, add an
 `board/made/<seat>/rNNN/` and prints them under the post on the digest. A
 seat that posts without its file is named at the end of the digest
 (`No draft.md this round from: …`), marked `NOT MADE` on that turn in
-`status`, and counted in the summary `run` prints; while a blind round is
+`status`, and counted in the summary `run` prints; while a fanout round is
 withheld, status leaves the mark out, since it would name the letter. A
 `clone` seat (`tools = "write"`) gets a private clone of the repository
 at `repo/`, checked out detached at the run's base commit, with no remote
@@ -541,18 +595,18 @@ acts, committed and untracked files included, and what it committed is
 kept as `commits.bundle` beside its receipt. The operator's checkout is
 never touched and no seat can reach another's commits through git.
 
-A run with no blind seat (an ask, a room) lands each clone seat's commits
+Every run but a fanout (an ask, a room) lands each clone seat's commits
 after every round as a branch of the operator's repository:
 `convene/NAME`, or `convene/NAME/SEAT` when several seats have clones.
-`run`, `round` and `promote` print a `branch:` line for each. A blind run
+`run`, `round` and `promote` print a `branch:` line for each. A fanout
 never lands by itself, because a branch named after a seat would be the
 identity key, and a judge with `scope = "repo"` could read it; `convene
 land NAME --seat SEAT` lands the chosen attempt once its round is
 unsealed. A branch is created when absent and moved only while it still
 holds the run's last landing, and one checked out in any worktree is
 never moved. A refused landing is printed with the command that lands
-the commits under another `--branch`. A blind seat is told to keep its
-model, harness and vendor out of its post and files, because a credit
+the commits under another `--branch`. A fanout attempt is told to keep
+its model, harness, maker and persona out of its post and files, because a credit
 quoted beside a letter is the key; its commit messages, which the sealed
 reader never sees, keep the credit the project asks for.
 
@@ -563,9 +617,12 @@ follow quirework's pun catalog; the prompts are new): a skeptic, an
 adversary, a maintainer, a measurer, a threat modeler, a reader of the
 outside, an architect, a tester, a domain expert and a performance reviewer. A project adds its own
 under `.convene/personas/<id>.json`; `convene personas list` prints the
-catalog. `instruments/` holds what a phase asks for: `review` (numbered
-findings with severity, location and failure scenario), `design` and
-`implement`. Both are plain JSON with a `revision` integer.
+catalog; `consultant`, the ask's default, answers plainly rather than
+reviewing from one angle. `instruments/` holds what a seat is asked to
+produce: `review` (numbered findings with severity, location and failure
+scenario), `design`, `implement`, and the judge's and synthesizer's
+`judge` and `synthesize`. Personas and instruments are plain JSON with a
+`revision` integer.
 
 ## Platform notes
 

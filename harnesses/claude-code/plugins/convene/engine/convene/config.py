@@ -15,7 +15,8 @@ from pathlib import Path
 from convene.storage import read
 
 KEYS = ("harness", "model", "effort", "tools", "visibility", "scope",
-        "compaction", "web", "images", "persona", "claude_args", "codex_args", "env", "jobs")
+        "compaction", "web", "images", "persona", "claude_args", "codex_args", "agy_args",
+        "env", "jobs", "per_harness")
 
 
 def user_path(environ=None):

@@ -81,10 +81,10 @@ class FanoutTests(unittest.TestCase):
         (sealed / "judgment.md").write_text("B is the one to take; A is close; C skipped tests.\n")
         unsealed = seal.unseal(root)
         self.assertEqual({k: v["seat"] for k, v in unsealed["key"].items()}, key)
-        self.assertEqual(unsealed["key"]["A"]["served"], f"claude/opus" if key["A"] != "two" else "codex/gpt-5.5")
+        self.assertEqual(unsealed["key"]["A"]["served"], "claude/claude-opus-5-20260601" if key["A"] != "two" else "codex/gpt-5.5")
         self.assertTrue((sealed / "unsealed.json").exists())
         self.assertEqual(round_.status(root)["withheld"], [])
-        self.assertIn("(one, claude/opus)", board.text(root, frozen))
+        self.assertIn("(one, claude/claude-opus-5-20260601)", board.text(root, frozen))
         self.assertIsInstance(round_.status(root)["seats"]["one"]["receipts"][1]["tool_calls"], int)
         target = export.export(root, self.box.root / "out")
         self.assertTrue((target / "sealed/r001/judgment.md").exists())
@@ -139,16 +139,27 @@ class FanoutTests(unittest.TestCase):
             {"name": "wrap", "rounds": 1, "seats": ["one"]}])
         self.assertEqual([p.get("deliverable") for p in frozen["phases"]], ["notes.md", None])
 
-    def test_reseal_keeps_the_judgment(self):
-        """Found by the same seat: --force used to delete judgment.md."""
+    def test_reseal_sets_the_judgment_aside(self):
+        """--force once deleted judgment.md; then it kept it, and an old "A
+        wins" unlocked a shuffle where A was someone else. A reseal now keeps
+        the old judgment as history and needs a new one."""
         root, _ = self.prepare()
         round_.run(root)
         seal.seal(root, seed=1)
         (root / "sealed/r001/judgment.md").write_text("A wins.\n")
         result = seal.seal(root, seed=2, force=True)
-        self.assertTrue(result["judgment_kept"])
-        self.assertEqual((root / "sealed/r001/judgment.md").read_text(), "A wins.\n")
+        self.assertEqual(result["judgment_set_aside"],
+                         str(root / "sealed/r001-previous/judgment-1.md"))
+        self.assertEqual((root / "sealed/r001-previous/judgment-1.md").read_text(), "A wins.\n")
+        self.assertFalse((root / "sealed/r001/judgment.md").exists())
+        with self.assertRaisesRegex(ValueError, "write your judgment"):
+            seal.unseal(root)
+        ids = {read(root / "sealed/r001/seal.json")["seal_id"]}
         self.assertTrue((root / "sealed/r001/A/post.md").exists())
+        (root / "sealed/r001/judgment.md").write_text("B wins.\n")
+        seal.unseal(root)
+        self.assertEqual(read(root / "sealed/r001/unsealed.json")["seal_id"], ids.pop(),
+                         "the unseal names the shuffle its judgment was written for")
 
     def test_seal_leaves_out_absent_seats(self):
         root, _ = self.prepare(seats=[{"id": "one", "persona": "connie-tinuity"},
@@ -234,7 +245,7 @@ class FanoutTests(unittest.TestCase):
         (root / "sealed/r001/judgment.md").write_text("A.\n")
         self.assertEqual(seal.unseal(root)["round"], 1)
         self.assertEqual(round_.status(root)["withheld"], [])
-        self.assertIn("(synth, claude/opus)", board.text(root, frozen))
+        self.assertIn("(synth, claude/claude-opus-5-20260601)", board.text(root, frozen))
         self.assertTrue(export.export(root, self.box.root / "out").exists())
 
     JUDGED = [{"id": "one", "persona": "connie-tinuity"},
@@ -285,7 +296,7 @@ class FanoutTests(unittest.TestCase):
             seal.guard(root, frozen, "the board")
         unsealed = seal.unseal(root)
         self.assertEqual(unsealed["judged_by"],
-                         {"seat": "judge", "served": "claude/opus", "tier": "private-home"})
+                         {"seat": "judge", "served": "claude/claude-opus-5-20260601", "tier": "private-home"})
         self.assertEqual(read(root / "sealed/r001/unsealed.json")["judged_by"]["seat"], "judge")
         self.assertEqual(round_.status(root)["withheld"], [])
 

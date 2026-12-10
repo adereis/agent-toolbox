@@ -11,9 +11,11 @@
 #    write sealed/r001/judgment.md)
 #   convene unseal <name>          # prints the key
 #   convene board <name>           # now attributed
+#   convene land <name> --seat ID  # the chosen attempt's commits as a branch
 #   convene export <name> DIR; convene prune <name>
 #
-# A fanout fixes visibility = "blind", scope = "clone" and
+# A fanout is the only kind read sealed; `seal` warns when a letter names
+# its author anyway. A fanout fixes visibility = "blind", scope = "clone" and
 # tools = "write". With no phases declared, its one attempt phase asks for
 # report.md beside the post; declared phases keep the deliverables they
 # name. changes.patch is captured from each clone either way.
@@ -64,13 +66,11 @@ persona = "tess-tcase"
 # by = "judge"
 
 # Let a seat synthesize instead of the operator: it acts alone in one
-# extra round, sees the board, and posts the synthesis.
+# extra round, sees the board, and posts the synthesis. Add the seat and
+# set `by = "synth"` in the [synthesis] table below.
 # [[seats]]
 # id = "synth"
 # persona = "quinn-t-shun"
-#
-# [synthesis]
-# by = "synth"
 
 [synthesis]
 by = "operator"

@@ -7,9 +7,9 @@ a Claude Code subagent's worktree branch is, for every harness. Nothing is
 merged, checked out or pushed; what to do with the branch stays the
 operator's call.
 
-A run in which no seat works blind (an ask, a room) lands after every
-published round, so a follow-up that adds commits moves the branch on. A
-blind run lands only by hand, through `convene land`, once its rounds are
+Every run but a fanout (an ask, a room) lands after every published
+round, so a follow-up that adds commits moves the branch on. A fanout
+lands only by hand, through `convene land`, once its rounds are
 unsealed: a branch named after a seat beside the lettered attempts would
 hand over the key, and a judge reading the repository would find it there.
 
@@ -113,7 +113,7 @@ def land(root, *, seat=None, round_number=None, branch=None, automatic=False):
     """Point a branch at a clone seat's commits; returns what it did.
 
     ``automatic`` is the call after a round: it skips the seal guard, which
-    `after_round` has already settled by never landing a blind run.
+    `after_round` has already settled by never landing a fanout.
     """
     root, plan = runs.load(root)
     if not automatic:

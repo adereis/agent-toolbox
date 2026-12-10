@@ -70,12 +70,18 @@ operator may be any of them.
    minutes — seats answer in single-digit minutes each — and a foreground
    `convene run` blocks you from reporting progress or taking a correction
    until it returns. Launch it in the background and watch it with
-   `convene follow NAME`, which streams events as rounds open and seats
-   answer. `convene run NAME` plays rounds and promotes
+   `convene status NAME`. `convene follow NAME SEAT` streams one seat's
+   turn as it runs. It refuses a fanout attempt before its round is
+   unsealed, and a synthesizer that quotes the attempts by seat, because
+   words beside a seat id are the key; pass
+   `--reveal` only when the user asks, and say the round was not read
+   blind. `convene run NAME` plays rounds and promotes
    the board after each, stopping when the phases are done, when an
-   unphased room converges, or when a quota stop holds a round. Seats
-   run sequentially by default because seats sharing one account hit
-   the same quota wall at once. `convene round NAME N` plays one round.
+   unphased room converges, or when a quota stop holds a round. Up to
+   two seats of one harness run at once (`per_harness`), and harnesses
+   run side by side, because only seats sharing one account hit the same
+   quota wall; `jobs` caps the whole round, and `jobs = 1` runs seats one
+   at a time. `convene round NAME N` plays one round.
 6. **Read status.** `convene status NAME`. A **held** round is a quota
    stop: the round stays open rather than publishing a false absence.
    Tell the user which seat and the reset time. When it resets,
@@ -85,12 +91,16 @@ operator may be any of them.
    room should read before round N goes in `chair/rNNN.md`. The last
    line of the output names this same next command, computed from the
    run's own state; report it, and run it only when asked.
-7. **Read the board.** `convene board NAME`, then follow
+7. **Read the board.** Every run but a fanout is read attributed: each
+   post is named by its seat and the model that served it, and you cite
+   both. `convene board NAME`, then follow
    [reading a board](references/reading-a-board.md). Read every post
    whole. The engine never summarizes.
 8. **Export and synthesize.** `convene export NAME DIR` creates the export;
    DIR must be absent or empty. Then follow [synthesis](references/synthesis.md).
-   Write `synthesis.md` into that directory and cite seats by id. Export
+   Write `synthesis.md` into that directory and cite seats by id, unless
+   the plan named a synthesizer seat: its post on the board is the
+   synthesis, reported as that seat's. Export
    prints the `Assisted-by` lines for the commit that lands the run's
    work; that commit carries them plus one for your own session, and
    credits no seat as `Co-authored-by` or `Reviewed-by`.
@@ -105,17 +115,30 @@ operator may be any of them.
 
 ## Reading a sealed round
 
-A fanout, or any run with a blind seat, is read sealed. After `run`:
-`convene seal NAME` letters the latest round a blind seat acted in under
-`sealed/rNNN/` in the run directory. A synthesizer's round is never
+A fanout, and only a fanout, is read sealed: its attempts are judged
+before anyone learns whose they are. An attempt round where every
+attempt failed has nothing to seal or judge: `status` says so, the judge
+seat rests, and any phases left still play. A panel, a room (even one with a
+`visibility = "blind"` seat) and an ask are read attributed, and `seal`
+refuses them. After `run`: `convene seal NAME` letters the latest attempt
+round under `sealed/rNNN/` in the run directory. A synthesizer's round is never
 lettered; it stays withheld with the attempts until they are unsealed.
 Read every letter's `post.md`, `report.md` and `changes.patch` before
 anything else. Do not call `board`, `usage` or `export`; they refuse
 until the round is unsealed, and `status` withholds
 durations and tool counts, because any of those beside a seat id is the
-key by arithmetic. Write your judgment to `sealed/rNNN/judgment.md` by
+key by arithmetic. `seal` prints `! letter X names …, which may identify
+its author` for a letter whose own words name a model, harness, maker or
+persona (the patch is not checked); when a judge seat sealed the round,
+`status` prints it. A match is a lead: read the letter, and if it does
+name its author, say in the judgment and the report that the round was
+not read blind. Write your judgment to
+`sealed/rNNN/judgment.md` by
 letter: which attempt to take, what to change in it first, what the
-others got right. Then `convene unseal NAME`, which prints the key. Report
+others got right. A `seal --force` reshuffles the letters and moves an
+existing judgment aside, so write it again after one. Then `convene
+unseal NAME`, which prints the key with the version that answered each
+attempt, and any `!` line about the round. Report
 the judgment as written, then the key, then the receipts. A synthesizer
 seat's synthesis is its post on the board; read it after the judgment.
 
@@ -165,6 +188,12 @@ name it beside the seat's findings when it matters to them.
 - a Codex seat `stopped:` before its turn because Codex's app server listed
   MCP servers, or could not list them: no model was called. Report it as
   written. Do not switch the seat to `context = "full"` to make it run.
+- `letter X names …, which may identify its author`: a fanout attempt's
+  post or files name a model, harness, maker or persona. Read it; if it
+  names its own author, the judgment was made with the author in view.
+- `SEAT: commit <sha> credits X, but its receipts prove Y`: a clone
+  seat's commit trailer names a model it was not served; the trailer
+  needs correcting before the branch is merged.
 - `JOINED LATE in round N`: the seat heard the room before it first
   spoke, so its first post is a reply, not an independent position.
 - a `failed` seat with its error text; a `quota` seat with its scope.
@@ -177,7 +206,9 @@ caller knows what the run is for. A config file cannot set one.
 - `blind` gives a seat the brief, its materials and its workspace and
   nothing else. Choose it whenever the seat's opinion must not inherit
   your assumptions: review panels, design discussion, fanout attempts,
-  the judge. It is what the templates write.
+  the judge. It is what the templates write. It governs what the seat
+  knows, not who knows the seat: a `blind` panel is still read
+  attributed.
 - `project` adds the repository's instruction files (`CLAUDE.md`,
   `AGENTS.md`, Codex rules). Choose it for a seat that writes code which
   must follow the repository's conventions, such as a room's drafter. It

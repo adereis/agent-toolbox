@@ -1,5 +1,5 @@
 ---
-description: Fan a brief out to N blind seats that each implement it in their own worktree; read the attempts sealed, judge, then unseal
+description: Fan a brief out to N seats that each implement it blind in their own clone; read the attempts sealed, judge, unseal, then land the chosen one
 argument-hint: "discuss | [seats=N] [seat=harness/model ...] [--persona ID ...] [judge=ID] [synthesizer=ID] [context=blind|project] brief text"
 disable-model-invocation: true
 ---
@@ -48,19 +48,32 @@ Then:
    a while; say so.
 4. `convene status NAME`. A held round is a quota stop: name the seat and
    the reset time; `continue`, `promote`, `run` as the skill describes.
+   When it says no attempt posted, there is nothing to seal, judge or
+   land: report each seat's failure from its receipt, then go to step 8.
 5. With a judge seat, `run` has already sealed round 1 and played the
    judge's round, and its post is on file as `sealed/r001/judgment.md`.
-   Read it; do not write or edit a judgment of your own. Without one,
+   Read it; do not write or edit a judgment of your own. If the judge
+   was absent (a failed or given-up turn), no judgment is on file and it
+   falls to you, as below. `status` prints any `! letter X names …` line
+   the automatic seal found. Without one,
    `convene seal NAME`, then read every letter under `sealed/r001/` in the
    run directory: `post.md`, `report.md`, `changes.patch`. Write your
    judgment to `sealed/r001/judgment.md`: which attempt to take, what to
    change in it first, what each other attempt got right, all by letter.
    Either way, do not run `board`, `usage` or `export`; they are withheld
-   and say so.
+   and say so; `convene follow` refuses an attempt seat, and a synthesizer
+   quoting the attempts, until unseal, and
+   `--reveal` is for when the user asks. Repeat any `! letter X names …`
+   line `seal` prints, read
+   that letter, and if it names its own author, say the round was not
+   read blind.
 6. `convene unseal NAME` prints who judged and the key. Report the
    judgment first, as written, then who judged, then the key, then the
    receipts and every warning verbatim. A view of your own after a
    judge's goes last, labeled as written with the key in hand. With a
    synthesizer seat, the synthesis is its post on the board; read it after
    the judgment, never before.
-7. `convene export NAME DIR`, then offer `convene prune NAME`.
+7. Offer `convene land NAME --seat SEAT` for the attempt the user picks;
+   it points `convene/NAME/SEAT` at that seat's commits. A fanout never
+   lands by itself, and land only what the user chooses.
+8. `convene export NAME DIR`, then offer `convene prune NAME`.

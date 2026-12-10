@@ -48,8 +48,9 @@ Then:
    and brief resolved. The run keeps its own frozen copy, so the file's
    location does not matter afterwards.
 3. `${CLAUDE_PLUGIN_ROOT}/bin/convene prepare PLAN --range RANGE`, then
-   `${CLAUDE_PLUGIN_ROOT}/bin/convene run NAME`. Seats run one at a time
-   unless the plan says otherwise; a run of three seats takes minutes.
+   `${CLAUDE_PLUGIN_ROOT}/bin/convene run NAME`. Up to two seats per
+   harness run at once (`jobs = 1` runs them one at a time); a run of
+   three seats takes minutes.
 4. `convene status NAME`. A held round means a provider quota stop; tell
    the user which seat and when it resets, and stop there.
 5. `convene board NAME` and synthesize following the skill's

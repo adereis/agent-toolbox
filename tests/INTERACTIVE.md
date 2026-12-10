@@ -187,7 +187,7 @@ both answering.
 panel and confirm `status` reports the round as HELD with the seat and the
 reset time, and that `board` prints nothing for that round.
 
-## IT-10: Convene room with a worktree drafter
+## IT-10: Convene room with a clone drafter
 
 **Prerequisites:** as IT-09, and a small project whose `.gitignore` covers
 its build output (see the brief guidance on ignore rules). Two cheap seats
@@ -275,8 +275,9 @@ slug (`gemini-4-hydrogen-low (from hydrogen)`); the receipt's `model`
 equals it, `filesystem` says audited, `tool_calls` counts the transcript's
 tool steps; the native transcript is under the run's `homes/<seat>/agy/`;
 the receipt's `isolation.session_bus.names` is `["org.freedesktop.secrets"]`
-and its `gave:` line names the proxied session bus. Set `isolation =
-"private-home"` and confirm `prepare` refuses naming `enforced` and `none`.
+and its `gave:` line names the proxied session bus. agy has no
+private-home tier: where `bwrap` is missing, confirm `prepare` refuses an
+agy seat below `context = "full"`.
 Follow the seat with `convene follow NAME SEAT` while it runs.
 
 **Observed on Linux, 2026-11-26:** `convene doctor` on `agy` 1.5.18
@@ -548,8 +549,10 @@ branch and its files untouched; `convene land NAME --branch other`
 lands the same commits as `other`.
 
 **Fanout:** a two-seat fanout whose brief asks for a committed change,
-under `context = "project"` so the trailer rule applies. No post or
-report under `sealed/` names a model, harness or vendor. After `run`, `git branch --list 'convene/*'` is empty;
+under `context = "project"` so the trailer rule applies. `seal` prints
+no `! letter … names` line, and no Claude seat's commit carries a
+`Co-Authored-By` trailer (its `launch.json` pins `attribution` to empty
+strings). After `run`, `git branch --list 'convene/*'` is empty;
 `convene land NAME --seat SEAT` refuses naming `convene seal`; after
 seal, judgment and unseal it creates `convene/NAME/SEAT`.
 
@@ -584,3 +587,22 @@ quoted its own trailer in its post: Claude Code's commit-attribution
 reminder asked it for a `Co-Authored-By` line, and it explained in the
 post why it left that out. The Codex attempt named nothing. A prompt
 does not keep a blind seat anonymous; this still needs a mechanical fix.
+
+**Rerun on Linux, 2026-12-10, after sealing became fanout-only:** the
+same seats. All six delegated commits (two rounds per harness) carried
+the credit their receipts prove, and no Claude commit carried
+`Co-Authored-By`; its `launch.json` pinned `attribution` to empty
+strings. In the fanout, `status` withheld duration and tool counts,
+`follow one` refused naming `--reveal`, `status --json` kept none of
+the four trail rows that name a seat, and `board` refused until seal.
+The fanout expectation still failed on one point: `seal` printed `!
+letter B names Claude, Claude Code, claude, claude-haiku-5-5 in
+post.md, report.md`, because the Claude attempt again quoted the
+`Assisted-by:` trailer it had written, now with no attribution reminder
+behind it and against the prompt's instruction to keep that credit in
+its commits. The warning did its job; the round was judged knowing it,
+and `unseal` repeated the warning beside the key. The key and the
+attributed board named `claude/claude-haiku-5-5` and `codex/gpt-6-luna`,
+the board rewrote only the two seat headers (the post's own `##`
+headings were untouched), and `land --seat one` created
+`convene/NAME/one` with the attempt's correctly credited commit.

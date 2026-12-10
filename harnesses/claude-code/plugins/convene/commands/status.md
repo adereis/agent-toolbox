@@ -14,4 +14,6 @@ rather than working one out. Do not run it without being asked: `run`,
 `continue` and `promote` all spend the user's provider quota.
 
 If the user wants the posts, `${CLAUDE_PLUGIN_ROOT}/bin/convene board`
-prints the published board attributed by seat and model.
+prints the published board attributed by seat and model. A fanout's
+board stays withheld until its round is unsealed; `status` names the
+step that opens it.

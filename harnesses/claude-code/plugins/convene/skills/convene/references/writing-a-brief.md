@@ -19,10 +19,12 @@ turns three independent reviewers into one reviewer with three
 sessions. If you already suspect a defect, keep it for the synthesis
 and see whether the seats find it unprompted; that is evidence.
 
-**Do not name models, authors or verdicts.** A seat told "the author
-used Codex" or "we think this is fine" weighs the change by its make
-rather than by what it does. Material filenames are shown to seats;
-give a file a `label` when its name carries any of that.
+**Do not state a verdict.** A seat told "we think this is fine" or
+"this is probably wrong" weighs the change by your view rather than by
+what it does. Who or which model made the change is not a verdict: a
+panel's materials carry the commit log with its authors and trailers,
+and a review is read attributed anyway. Material filenames are shown to
+seats; give a file a `label` when its name carries a verdict.
 
 **Check the ignore rules before seats write code.** A clone seat's
 patch carries every new file git does not ignore, because a seat that

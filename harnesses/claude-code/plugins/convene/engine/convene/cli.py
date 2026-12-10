@@ -11,10 +11,10 @@ from convene import (ask as ask_, doctor as doctor_, export as export_, follow a
                      harnesses, landing,
                      personas, plan as plan_, runs, seal as seal_)
 from convene import round as round_, board as board_
-from convene.storage import read
+from convene.storage import event, lock, read
 
 HELP = """\
-convene: multi-seat panels over native coding-agent CLIs.
+convene: asks, delegated tasks and multi-seat runs on native coding-agent CLIs.
 
   prepare PLAN [--range A..B] [--name NAME]   freeze a plan into a run
           [--context C] [--tools SET] [--no-web] seat defaults the plan leaves open
@@ -29,7 +29,7 @@ convene: multi-seat panels over native coding-agent CLIs.
   extend RUN ROUNDS                           raise the round budget
   prune RUN [--force] | --finished            remove a run's environment; records stay
   follow RUN SEAT [--round N] [--thinking]    tail a seat's turn as it runs
-  seal RUN [--round N]                        letter a blind round's drafts for reading
+  seal RUN [--round N]                        letter a fanout's attempts for reading
   unseal RUN [--round N]                      print the key, once judgment.md is written
   land RUN [--seat ID] [--branch NAME]        point a branch at a clone seat's commits
   status [RUN]                                what each seat did, and what to do next
@@ -92,22 +92,28 @@ when reporting; none of them discards a post. What the plan gave a seat
 beyond the defaults (a closed web, images, extra arguments, passed environment, a
 proxied session bus) is printed as a `gave:` line, not as a warning.
 
-In a blind run every duration and tool count is withheld until `convene
+In a fanout every duration and tool count is withheld until `convene
 unseal`, because those numbers are near-unique per seat and would be the
 identity key by arithmetic.
 
 --json prints the same state plus the session ids, the seat attempts and
-the last eight trail rows.
+the last eight trail rows. For a fanout it leaves out every trail row that
+names a seat, because a seat beside its post's hash is the key; --reveal
+keeps them and records the attempt rounds as not read blind.
 """
 
 
 ASK_HELP = """\
 Ask one seat a question and print its answer, the way a subagent answers.
 
-  convene ask codex/sol "Is this retry loop bounded?"
-  convene ask agy/carbon --file screenshot.png "What is wrong with this layout?"
-  convene ask agy/neon --images --out diagram.png "Draw the jail layout."
+  convene ask codex/sol --context blind "Is this retry loop bounded?"
+  convene ask agy/carbon --context blind --file screenshot.png "What is wrong with this layout?"
+  convene ask agy/neon --context blind --images --out diagram.png "Draw the jail layout."
   convene ask --to 2026-11-15-ask-is-this-retry-loop-bounded "And on timeout?"
+
+--context is required on every new ask: blind (the question and its files
+only), project (adds the repository's instruction files) or full (adds
+your own harness setup). A follow-up keeps it.
 
 The seat is HARNESS or HARNESS/MODEL; a model is named by its family
 (sol, terra, opus, neon, carbon) and resolves to the newest version that
@@ -119,8 +125,9 @@ before any model is called; --out asks the seat to write a file to outbox/
 and copies it to PATH once promoted.
 
 The seat can search and fetch from the web (--no-web closes it) and
-generates no images unless --images opens it. It loads no MCP servers,
-operator settings or instruction files. From a git
+generates no images unless --images opens it. Below --context full it
+loads no MCP servers or operator settings, and under blind no instruction
+files either. From a git
 checkout it reads the repository read-only (--no-repo withholds it);
 elsewhere it gets none. The answer comes first, then any saved output
 path, one receipt line (served model, isolation tier, tool calls), every
@@ -152,7 +159,7 @@ LAND_HELP = """Point a branch of your repository at a clone seat's commits.
 A seat with its own clone (an ask with --clone, a room or fanout seat with
 scope = "clone") commits there, and every published round records those
 commits beside its receipt. An ask or a room lands them by itself after
-each round. A blind run (a fanout) never does, because a branch named
+each round. A fanout never does, because a branch named
 after a seat would hand over the identity key, so land the attempt you
 chose here once the round is unsealed:
 
@@ -204,7 +211,7 @@ def main(argv=None):
     p.add_argument("--persona", default=None,
                    help="persona id (default: consultant); `convene personas` lists them")
     p.add_argument("--tools", default=None, choices=harnesses.TOOL_SETS,
-                   help="the seat's tool set (default: read, or write with --out)")
+                   help="the seat's tool set (default: read, or write with --out or --clone)")
     p.add_argument("--no-web", action="store_true",
                    help="close web search and fetch, which are on by default")
     p.add_argument("--images", action="store_true",
@@ -286,8 +293,16 @@ def main(argv=None):
                    help="follow a turn that has started (default: latest turn)")
     p.add_argument("--thinking", action="store_true", help="show reasoning too")
     p.add_argument("--width", type=int, default=88)
+    p.add_argument("--reveal", action="store_true",
+                   help="follow a fanout attempt, or its synthesizer, before the attempts "
+                        "are unsealed; the rounds are then recorded as not read blind")
 
-    p = sub.add_parser("seal", help="shuffle a round's drafts under letters; the key is never printed")
+    p = sub.add_parser("seal", help="shuffle a fanout's attempts under letters; the key is never printed",
+                       description="Letter a fanout's attempt round under sealed/rNNN/ for "
+                                   "reading before the key. Only a fanout is read sealed; a "
+                                   "panel, room or ask is refused. Prints a ! line for every "
+                                   "letter whose own files name a model, harness, maker or "
+                                   "persona, which may identify its author.")
     p.add_argument("run")
     p.add_argument("--round", dest="round_number", type=int, default=None)
     p.add_argument("--seed", type=int, default=None, help="reproducible shuffle, for tests")
@@ -301,11 +316,15 @@ def main(argv=None):
                        description=STATUS_HELP,
                        formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("run", nargs="?", default=None, help="default: the latest run")
+    p.add_argument("--reveal", action="store_true",
+                   help="with --json, keep a fanout's trail rows that name seats, which are "
+                        "always left out; its attempt rounds not yet unsealed are then "
+                        "recorded as not read blind")
 
     p = sub.add_parser("usage", help="tokens and cost per seat",
                        description="Per-seat token counts and estimated cost, summed over every "
                                    "turn that reported usage. Cost is 'unknown' where the harness "
-                                   "priced nothing. Refused until a blind run is unsealed.")
+                                   "priced nothing. Refused until a fanout is unsealed.")
     p.add_argument("run", nargs="?", default=None, help="default: the latest run")
 
     p = sub.add_parser("board", help="print the published board")
@@ -429,7 +448,8 @@ def _ask(args, project):
                                  out=args.out, timeout=args.timeout)
     else:
         if len(args.words) != 2:
-            raise ValueError("name the seat and the question: convene ask codex/sol \"QUESTION\"")
+            raise ValueError("name the seat and the question: convene ask codex/sol "
+                             "--context blind \"QUESTION\"")
         seat, question = args.words
         if args.clone and args.no_repo:
             raise ValueError("--clone gives the seat its own clone of the repository and "
@@ -584,8 +604,31 @@ def dispatch(args):
     if args.command == "follow":
         root, plan = runs.load(runs.resolve(args.run, project), verify=False)
         seat = round_.seat_named(plan, args.seat)
+        # The turn first: the gate and its record concern what this turn can
+        # show, not the seat's whole schedule.
         record = (root / "records" / seat["id"] / f"r{args.round_number:03d}"
-                  if args.round_number is not None else None)
+                  if args.round_number is not None else follow_.latest_record(root, seat["id"]))
+        if not record.is_dir():
+            raise ValueError(f"{seat['id']} has no turn record at {record}; "
+                             "use `convene status` to check which turns have started")
+        n = int(record.name[1:])
+        # A fanout attempt's words beside its seat id are the key, and so are a
+        # synthesizer's, which quote the attempts by seat; watching either
+        # before the attempts are unsealed is refused unless asked for.
+        early = []
+        if seal_.blind(plan):
+            if (seat["visibility"] == "blind" and seat["id"] in board_.acting(plan, n)
+                    and not seal_.is_unsealed(root, n)):
+                early = [n]
+            elif seat["id"] == (plan.get("synthesis") or {}).get("by"):
+                early = seal_.pending(root, plan)
+        if early and not args.reveal:
+            raise ValueError(f"following {seat['id']} in round {n} shows whose letter is whose "
+                             f"before round {early[-1]} is unsealed. Watch `convene status "
+                             f"{plan['name']}` instead, or pass --reveal to follow anyway and "
+                             "record the round as not read blind")
+        if early:
+            event(root, event="revealed", by="follow", seat=seat["id"], rounds=early)
         try:
             follow_.follow(root, seat["id"], seat["harness"], record=record,
                            thinking=args.thinking, width=args.width)
@@ -593,21 +636,29 @@ def dispatch(args):
             print()
         return 0
     if args.command == "seal":
-        result = seal_.seal(runs.resolve(args.run, project), args.round_number, seed=args.seed,
-                            force=args.force)
+        root = runs.resolve(args.run, project)
+        # A round holds this lock while it plays, so a seal never reshuffles
+        # letters a judge seat is reading.
+        with lock(root / "run.lock"):
+            result = seal_.seal(root, args.round_number, seed=args.seed, force=args.force)
         print(f"round {result['round']} sealed as {', '.join(result['letters'])} under "
               f"{result['directory']}")
-        if result["judge"]:
+        if result["judge"] and result["judge_round"] not in board_.published_rounds(root):
             print(f"the judge seat {result['judge']} rules on these letters: convene run "
                   f"{args.run} plays its round and files its post as {result['judgment']}")
         else:
             print(f"read each letter's post.md and files, write your judgment to "
                   f"{result['judgment']}, then: convene unseal {args.run}")
-        if result["judgment_kept"]:
-            print("your existing judgment.md was kept; the letters under it were reshuffled")
+        if result["judgment_set_aside"]:
+            print("the letters were reshuffled, so the judgment written against the old ones "
+                  f"was moved to {result['judgment_set_aside']}; write a new one")
+        for line in result["warnings"]:
+            print(f"! {line}")
         return 0
     if args.command == "unseal":
-        result = seal_.unseal(runs.resolve(args.run, project), args.round_number)
+        root = runs.resolve(args.run, project)
+        with lock(root / "run.lock"):
+            result = seal_.unseal(root, args.round_number)
         by = result["judged_by"]
         print(f"round {result['round']} unsealed; judged by "
               + (f"the judge seat {by['seat']} ({by['served']}, tier {by['tier']})"
@@ -615,9 +666,22 @@ def dispatch(args):
               + ":")
         for letter, who in result["key"].items():
             print(f"  {letter} = {who['seat']} ({who['served']})")
+        for line in result["warnings"]:
+            print(f"! {line}")
         return 0
     if args.command == "status":
-        data = round_.status(_run(args, project))
+        root = _run(args, project)
+        if args.reveal:
+            if not args.json:
+                raise ValueError("--reveal keeps trail rows that only --json prints; pass both")
+            _, plan = runs.load(root, verify=False)
+            # Every attempt round not yet unsealed, played or not: the rows
+            # this prints may belong to a round still being promoted.
+            early = [r for r in seal_.blind_rounds(plan, range(1, board_.budget(root, plan) + 1))
+                     if not seal_.is_unsealed(root, r)]
+            if early:
+                event(root, event="revealed", by="status --json", rounds=early)
+        data = round_.status(root, reveal=args.reveal)
         print(json.dumps(data, indent=2) if args.json else round_.render_status(data))
         return 0
     if args.command == "usage":
@@ -642,7 +706,11 @@ def dispatch(args):
         return 0
     if args.command == "export":
         where = export_.export(runs.resolve(args.run, project), args.directory)
-        print(f"exported to {where}; write synthesis.md there")
+        _, plan = runs.load(runs.resolve(args.run, project), verify=False)
+        synth = (plan.get("synthesis") or {}).get("by", "operator")
+        print(f"exported to {where}; "
+              + ("write synthesis.md there" if synth == "operator"
+                 else f"the synthesis is {synth}'s post on the board"))
         print("\n".join(["", *export_.credit_lines(read(where / "summary.json")["credits"])]))
         return 0
     if args.command == "runs":

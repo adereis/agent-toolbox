@@ -239,6 +239,11 @@ class Harness:
     name = ""
     # The product a commit credits, as in `Assisted-by: Codex (gpt-6.1-sol)`.
     product = ""
+    # Proper names of this harness's maker or model line, as prose uses them.
+    # A fanout letter that uses one may name its author, and `seal` says so
+    # as a lead to read, not proof: "Google the error" matches too, which
+    # beats missing "my maker is Google".
+    identity_names: tuple = ()
     capabilities: Capabilities
     home_name = ""       # the directory name of the harness's own state dir
     home_variable = ""   # the environment variable that relocates it

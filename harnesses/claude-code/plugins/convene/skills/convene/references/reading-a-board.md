@@ -1,8 +1,10 @@
 # Reading a board
 
 `convene board NAME` prints every published post, whole, attributed by
-seat id and by harness/model. The seats saw neither model names nor,
-in a panel, each other.
+seat id and by harness/model. Cite both. In a one-round panel the seats
+never saw each other; in a room they read each other's posts by persona and seat
+id, never by model, so a post answers an argument rather than a maker.
+A fanout's attempts are read sealed instead, as the skill describes.
 
 **Read every post before forming a view.** The order is rotated by round
 so no seat anchors the read; still, notice which post you read first

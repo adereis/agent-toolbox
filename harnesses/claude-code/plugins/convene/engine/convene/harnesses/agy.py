@@ -33,6 +33,7 @@ FORBIDDEN_IMAGES = re.compile(r"^generate_image$", re.I)
 class Antigravity(Harness):
     name = "agy"
     product = "Antigravity"
+    identity_names = ("Antigravity", "Gemini", "Google")
     home_name = ".gemini"
     # What a seat gets when the plan names no model: a family, never a
     # version. The plan's default effort (high) completes the slug.

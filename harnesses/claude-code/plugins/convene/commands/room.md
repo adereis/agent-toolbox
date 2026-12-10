@@ -1,5 +1,5 @@
 ---
-description: Convene a room of seats to discuss a feature over rounds on a shared board, draft it in a worktree, critique and revise it
+description: Convene a room of seats to discuss a feature over rounds on a shared board, draft it in a clone that lands as a branch, critique and revise it
 argument-hint: "discuss | [seat=harness/model ...] [--persona ID ...] [rounds=N] [context=blind|project|full] [no-web] brief text"
 disable-model-invocation: true
 ---
@@ -48,8 +48,10 @@ Then:
    the seat and the reset time, and offer `convene continue NAME SEAT`
    once it resets, then `convene promote NAME N` and `convene run NAME`
    for the remaining rounds.
-5. `convene board NAME` and read every round. The drafter's
-   `changes.patch` is on the board under its post. Synthesize following
+5. `convene board NAME` and read every round; the room is read
+   attributed. The drafter's `changes.patch` is on the board under its
+   post, and its commits are on the branch each round's `branch:` line
+   names (`convene/NAME`). Synthesize following
    the skill's `references/synthesis.md`: the design the room settled
    on, the disagreements and your ruling, and the patch's state after
    the revision.

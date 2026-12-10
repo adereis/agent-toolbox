@@ -75,6 +75,9 @@ def export(root, directory):
                                    for r, got in by_round.items()}
                             for seat, by_round in receipts.items()},
                "credits": {"assisted_by": assisted_by, "unnamed": unnamed},
+               # A fanout's sealed rounds, with what changes how each may be read.
+               "sealed": {str(n): seal.round_warnings(root, n) for n in seal.sealed_rounds(root)},
+               "synthesis_by": (plan.get("synthesis") or {}).get("by", "operator"),
                "usage": rounds_.usage(root)}
     write(directory / "summary.json", summary)
     (directory / "README.md").write_text(_readme(summary), encoding="utf-8")
@@ -86,7 +89,9 @@ def _readme(summary):
              "- `board.md`: every published post, attributed by seat and model.",
              "- `records/<seat>/rNNN/receipt.json`: what actually ran for each turn.",
              "- `summary.json`: receipts and usage in one document.",
-             "- `synthesis.md`: the operator's synthesis, written here after reading the board.",
+             ("- `synthesis.md`: the operator's synthesis, written here after reading the board."
+              if summary["synthesis_by"] == "operator" else
+              f"- The synthesis is {summary['synthesis_by']}'s post in `board.md`."),
              "", "## Receipts", "",
              "| seat | harness/model | round | status | served | tier | tool calls | gave | warnings |",
              "|---|---|---|---|---|---|---|---|---|"]
@@ -97,6 +102,10 @@ def _readme(summary):
                          f"| {got.get('model') or '?'} | {got.get('tier')} | {got.get('tool_calls')} "
                          f"| {rounds_.access_text(got.get('access') or {}) or 'defaults'} "
                          f"| {'; '.join(got.get('warnings') or []) or 'none'} |")
+    if summary["sealed"]:
+        lines += ["", "## Sealed reading", ""]
+        for n, warnings in summary["sealed"].items():
+            lines += [f"- round {n}: " + ("; ".join(warnings) if warnings else "read blind")]
     lines += ["", "## Credit", ""] + credit_lines(summary["credits"])
     return "\n".join(lines) + "\n"
 

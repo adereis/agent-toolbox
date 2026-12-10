@@ -1,7 +1,9 @@
 # Synthesis
 
-The synthesis is yours, not the engine's. Write `synthesis.md` in the
-export directory.
+The synthesis is yours, not the engine's, unless the plan named a
+synthesizer seat (`[synthesis] by = "ID"`): then its post on the board
+is the synthesis, and you report it as that seat's, with its receipt.
+Otherwise write `synthesis.md` in the export directory.
 
 **Structure.** Findings first, most severe first, each with: the claim
 in one line; which seats raised it (`skeptic`, `maintainer`), or that
@@ -12,12 +14,14 @@ checked and what it did not. Then the receipts, copied from
 `convene status`, and every warning verbatim.
 
 **Attribute honestly.** A finding is a seat's until you verified it.
-Say "the skeptic (Opus) found and I confirmed" or "the maintainer
-(gpt-5.5) claims; I could not reproduce". Never present a seat's claim
+Name the version the receipt says answered: "the skeptic
+(claude-opus-5-5) found and I confirmed" or "the maintainer (gpt-6-terra)
+claims; I could not reproduce". Never present a seat's claim
 as your own observation.
 
-**Do not launder.** If a seat compacted, ran unisolated, or served a
-model by alias, the synthesis says so where the seat's findings appear.
+**Do not launder.** If a seat compacted, ran below the enforced tier,
+or carries any other receipt warning, the synthesis says so where the
+seat's findings appear.
 A synthesis that reads clean because it dropped the receipts is worse
 than no synthesis.
 

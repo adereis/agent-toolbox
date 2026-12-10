@@ -379,7 +379,8 @@ Live checks requiring your accounts are described in
 
 ## Convene from Codex
 
-[Convene](../claude-code/plugins/convene/README.md) runs panels, rooms and
+[Convene](../claude-code/plugins/convene/README.md) asks another model a
+question, delegates a task to it as a branch, and runs panels, rooms and
 fanouts of independent seats on Claude Code, Codex or Antigravity. Codex
 does not load Claude Code plugins, so it reaches the engine directly:
 
@@ -401,10 +402,12 @@ which harness operates them.
 `skills` also links the plugin's `ask` skill as `convene-ask`. Unlike the
 operator procedure, its policy allows implicit invocation, so a Codex
 session picks it up when you say "ask claude opus whether this migration
-is reversible". It runs `convene ask claude/opus "..."`, which works the
+is reversible". It runs `convene ask claude/opus --context blind "..."`, which works the
 way a subagent call does: one independent seat, its answer with a
 receipt, and `convene ask --to RUN "..."` for a follow-up on the same
-session.
+session. "Have claude opus implement this" delegates instead, with
+`--clone`: the seat commits in its own clone, and its commits come back
+as the branch `convene/RUN`.
 
 The directory link matters: this Codex version skips file symlinks during
 skill discovery. See the [installation guide](../../docs/installation.md#plugins)

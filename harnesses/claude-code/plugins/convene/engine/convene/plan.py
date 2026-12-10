@@ -114,6 +114,11 @@ def _phases(supplied, rounds, seat_ids, kind):
             safe_name(phase["deliverable"])
             if phase["deliverable"] == "changes.patch":
                 raise ValueError("changes.patch is captured from a clone seat; do not declare it")
+            if phase["deliverable"] == "post.md":
+                # A sealed letter holds the post as post.md beside the files;
+                # a file of that name would overwrite it.
+                raise ValueError("post.md is the post itself in a sealed letter; name the "
+                                 "deliverable something else")
         if "instruction" in phase and not isinstance(phase["instruction"], str):
             raise ValueError(f"phase {phase.get('name')!r}: instruction must be text")
         if "length" in phase and (not isinstance(phase["length"], int) or phase["length"] < 1):
@@ -278,7 +283,7 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
     return seat
 
 
-def _credit_text(seat):
+def _credit_text(plan, seat):
     """How a clone seat credits itself when the project asks for a model trailer.
 
     Left to itself, a live Codex seat credited a model of another family
@@ -299,9 +304,10 @@ def _credit_text(seat):
                   "name or another version")
     text = ("If this project's conventions ask a commit to credit the model that wrote it, "
             f"as an `Assisted-by:` trailer does, credit yourself as {credit}.")
-    if seat["visibility"] == "blind":
+    if plan["kind"] == "fanout" and seat["visibility"] == "blind":
         text += (" Your attempt is read without knowing who made it, so never name your "
-                 "model, your harness or its vendor in your post or in any file you hand in; "
+                 "model, your harness, its maker or your persona in your post or in any file "
+                 "you hand in; "
                  "a credit the conventions require goes in your commit messages only, which "
                  "that reader does not see.")
     return text + "\n\n"
@@ -384,7 +390,7 @@ def _start_text(plan, seat, common, private):
                  "your post as a patch against where you started. Files git does not "
                  "ignore are collected too, build output and caches included, so delete "
                  "any you do not mean to submit.\n\n")
-        text += _credit_text(seat)
+        text += _credit_text(plan, seat)
     if plan.get("instrument") and seat["visibility"] != "sealed" and seat["id"] != synthesizer:
         # The judge and the synthesizer are told what to produce by their own
         # phase's instruction; the others' instrument would ask them to do
@@ -394,6 +400,13 @@ def _start_text(plan, seat, common, private):
         text += ("Your final message each turn is your answer, read as you wrote it. Make it "
                  "as long as the question needs and no longer, as finished text: no preamble "
                  "about what you are going to do, and no summary of these instructions.\n")
+    elif plan["kind"] == "fanout" and seat["visibility"] == "blind":
+        # A fanout attempt is read under a letter; telling it the reader
+        # sees its name would invite it to sign its work.
+        text += ("Your final message each turn is your post. The operator reads it under a "
+                 f"letter rather than your name, about {plan['post_length']} words, as "
+                 "finished text: no preamble about what you are going to do, and no summary "
+                 "of these instructions.\n")
     else:
         text += ("Your final message each turn is your post. It is what the others and the "
                  f"operator read under your name, about {plan['post_length']} words, as "
@@ -586,6 +599,19 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
         raise ValueError(f"synthesis.by names no seat: {synthesizer!r}")
     if judge and judge not in {s["id"] for s in seats}:
         raise ValueError(f"judgment.by names no seat: {judge!r}")
+    if kind == "fanout":
+        # The plan-level check above cannot see a seat's own override, and one
+        # attempt seat on the board would leave its round unsealed, or lettered
+        # beside seats never told they were read blind. The judge and the
+        # synthesizer have roles of their own and keep their settings.
+        for seat in seats:
+            if seat["id"] in (judge, synthesizer):
+                continue
+            for key, value in (("visibility", "blind"), ("scope", "clone"), ("tools", "write")):
+                if seat[key] != value:
+                    raise ValueError(f"seat {seat['id']!r}: a fanout's attempts keep {key} = "
+                                     f"\"{value}\", and this seat sets \"{seat[key]}\"; use "
+                                     "kind = \"room\" for anything else")
     for seat in seats:
         if seat["tools"] == "none" and (common or seat["_private"]):
             raise ValueError(f"seat {seat['id']!r}: tools = \"none\" cannot read materials; "

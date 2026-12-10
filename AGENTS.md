@@ -251,13 +251,13 @@ not go back to binding the operator's `.git` to give a seat one.
 
 A clone seat's commits come back the way a subagent's worktree branch
 does, through `landing.py` alone. Promotion records them as a bundle
-beside the seat's receipt (a record, so it survives `prune`), and a run
-with no blind seat lands every round as `convene/<run>` or
+beside the seat's receipt (a record, so it survives `prune`), and every
+run but a fanout lands every round as `convene/<run>` or
 `convene/<run>/<seat>` in the operator's repository. Landing unbundles
 (never `fetch`, whose `FETCH_HEAD` concurrent runs would share), and
 moves a branch only with a conditional `update-ref` while it still holds
 the run's last landing and no worktree has it checked out. It never
-merges, checks out or pushes. A blind run never lands by itself: a
+merges, checks out or pushes. A fanout never lands by itself: a
 branch named after a seat is the identity key, and a judge with
 `scope = "repo"` would find it; `convene land` waits for `unseal`. A
 refused landing never unpublishes a round; it is a trail event and a
@@ -269,9 +269,48 @@ a clone seat's start text names its exact credit (`_credit_text`), and
 every landing compares the new commits' `Assisted-by:` values with the
 credits the seat's receipts prove, as `export` reads them, and prints a
 `!` line per commit that matches none. Landing reports a wrong credit and
-never rewrites a seat's commit. A blind clone seat is also told to keep
-its identity out of its post and files: a fanout attempt that quoted its
-own trailer named its model beside its letter.
+never rewrites a seat's commit. A fanout attempt is also told to keep
+its identity out of its post and files: one that quoted its own trailer
+named its model beside its letter.
+
+Only a fanout is read sealed (`seal.blind`); a panel, a room and an ask
+are read attributed, because who said what is part of their answer. Do
+not tie sealing to a seat's visibility again: a room seat with
+`visibility = "blind"` is independent of the board, not anonymous. Three
+things are called blind and only one is anonymity: `context = "blind"`
+is what a seat knows, `visibility = "blind"` is whether it reads the
+board, and sealed reading is whether its reader knows who wrote it. A
+room's digest names posts by persona and seat id, never by model, so
+seats answer arguments rather than makers; the operator's board is
+attributed. `seal` records in `seal.json` every letter whose own files
+(never the patch) name a blind seat's model, harness, maker or persona,
+and `seal`, `status` and `unseal` print it as a `!` line; it never rewrites a
+letter, and its warning says a letter may identify its author, because a
+match is a lead rather than proof. A Claude seat asks Claude Code for no
+attribution of its own (`attribution` set to empty strings through
+`--settings`) in every context, because a model is never a co-author and
+the `Co-Authored-By` reminder made a live fanout attempt name its model;
+a managed setting still outranks it, so the docs say requested, not
+enforced.
+
+A sealed round's guarantees each have one keeper. `plan.freeze` refuses
+an attempt seat that overrides a fanout's visibility, scope or tools.
+`follow` gates the one turn it resolves (an attempt, or the synthesizer
+while attempts are pending), and a fanout's `status --json` always drops
+trail rows that name a seat, decided by kind rather than by what is
+withheld at that instant; `--reveal` shows them and records a `revealed`
+event that `status` and `unseal` report, so no early look is silent.
+`seal` gives each shuffle an id; a reseal moves the judgment written
+against the old letters aside and is refused while a judge seat's held
+turn reads them, and the judge's verdict is filed only against the
+shuffle it was staged with. The CLI's `seal` and `unseal`, and
+`continue`, take the run lock, which a playing round, `run` and
+`promote` hold. Every selector (`seal`'s default, the judge, `status`)
+picks the latest attempt round that has attempts; one with none is
+never pending, and its judge rests. Attributed views name the served
+version from the round's receipt: `promote` writes the operator's copy
+of each digest (`attributed.md`) header by header, and only a run from
+before it falls back to matching header lines.
 
 A fanout's judge seat sees copies of the sealed letters and nothing else
 of the run. It never gets the key or `seal.json`, and never the board,

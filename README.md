@@ -4,13 +4,15 @@ Reusable tools, prompts, instructions, skills, and hooks for coding agents.
 Shared components live alongside explicit integrations for individual
 harnesses; each component documents where it works.
 
-## Convene: panels of independent AI reviewers
+## Convene: other models as reviewers, rooms and delegates
 
 [Convene](harnesses/claude-code/plugins/convene/README.md) is a Claude Code
-plugin that runs several **independent** coding-agent sessions on the same
-brief and brings back what each wrote, with a receipt for what actually ran.
+plugin that asks another model's own CLI session a question, delegates a
+task to it as a branch, or runs several **independent** sessions on the
+same brief, and brings back what each wrote, with a receipt for what
+actually ran.
 Seats are native CLIs (`claude -p`, `codex exec`, `agy`) with a declared persona,
-model, tool set and context, under the strongest isolation tier the machine has; the foreground Claude is the operator
+model, tool set and context, under the strongest isolation tier the machine has; the agent running convene is the operator
 that writes the brief, reads the board and synthesizes.
 
 ```
@@ -38,7 +40,7 @@ python3 tools/install.py --harness codex --scope user --component skills --compo
 
 Three kinds ship: the one-round **panel**; the **room**, where seats
 discuss a feature over rounds on a shared board, one seat drafts it in its
-own git worktree, and the room critiques and revises the patch; and the
+own clone, and the room critiques and revises the patch; and the
 **fanout**, where N seats implement the same brief blind in their own
 clones and the attempts are judged sealed under letters, by the operator
 or by a judge seat that sees nothing else, before anyone learns who wrote
@@ -49,13 +51,17 @@ any Claude Code or Codex session, and the session runs `convene ask
 codex/sol --context blind "..."` the way it would start a subagent, choosing
 how much of its own setup the seat carries. The answer comes back
 with its receipt, and `convene ask --to RUN "..."` follows up on the same
-session.
+session. `convene ask codex/sol --clone ...` delegates a task instead: the
+seat commits in its own clone and its commits come back as the branch
+`convene/RUN`, as a subagent's do from a worktree. Every run is read
+attributed, by seat and served model, except a fanout, whose attempts are
+judged before anyone learns whose they are.
 
 ## Available components
 
 | Component | Harness | Documentation |
 |-----------|---------|---------------|
-| Convene: multi-seat review panels, design rooms and blind fanouts with isolation tiers and receipts | Claude Code plugin; Codex skill and command; seats on Claude Code, Codex and Antigravity | [Convene](harnesses/claude-code/plugins/convene/README.md), [from Codex](harnesses/codex/README.md#convene-from-codex) |
+| Convene: asks and delegated tasks to other models, multi-seat review panels, design rooms and sealed fanouts, with isolation tiers and receipts | Claude Code plugin; Codex skill and command; seats on Claude Code, Codex and Antigravity | [Convene](harnesses/claude-code/plugins/convene/README.md), [from Codex](harnesses/codex/README.md#convene-from-codex) |
 | Session history and resume | Claude Code | [Utilities](harnesses/claude-code/scripts/README.md) |
 | Session history and resume | Codex | [Codex integration](harnesses/codex/README.md) |
 | Subscription and API authentication profiles | Codex | [Authentication profiles](harnesses/codex/README.md#authentication-profiles) |

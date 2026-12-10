@@ -117,7 +117,7 @@ class LandTests(unittest.TestCase):
         for seat in ("one", "two"):
             with self.subTest(seat=seat):
                 start = (runs.environment(root, frozen) / "work" / seat / "START.md").read_text()
-                self.assertIn("never name your model, your harness or its vendor in your post",
+                self.assertIn("never name your model, your harness, its maker or your persona",
                               start)
                 self.assertIn("goes in your commit messages only", start)
 

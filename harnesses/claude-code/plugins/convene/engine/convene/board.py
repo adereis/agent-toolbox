@@ -20,6 +20,8 @@ from convene.storage import digest, event, read, write
 
 RULE = "-" * 68
 CHANGES = "changes.patch"
+# The operator's copy of a round's digest: each header names harness/model.
+OPERATOR = "attributed.md"
 # A clone seat's commits, kept with its records rather than on the board:
 # a seat reading the board needs the patch, and only landing needs these.
 COMMITS = "commits.bundle"
@@ -121,8 +123,12 @@ def last_heard(root, plan, seat, n):
     return next((r for r in range(n, 0, -1) if others_spoke(root, plan, seat, r)), None)
 
 
-def compose_digest(root, plan, n):
+def compose_digest(root, plan, n, served=None):
     """Round `n`'s posts and made files, attributed by label and seat id.
+
+    With ``served`` ({seat: model}), each header also names harness/model:
+    the operator's copy, written header by header so a post's own words
+    are never mistaken for one. Seats read the copy without it.
 
     A seat that posted without the file its phase asked for is named under
     the posts. Its prompt said where to write it, so a missing file is the
@@ -141,7 +147,11 @@ def compose_digest(root, plan, n):
         if not post.exists():
             continue
         mark = "  [no web]" if name in offline else ""
-        text += f"{RULE}\n## {labels[name]}  ({name}){mark}\n{RULE}\n\n"
+        who = name
+        if served is not None:
+            seat = next(s for s in plan["seats"] if s["id"] == name)
+            who = f"{name}, {seat['harness']}/{served.get(name) or seat['model']}"
+        text += f"{RULE}\n## {labels[name]}  ({who}){mark}\n{RULE}\n\n"
         text += post.read_text(encoding="utf-8").strip() + "\n\n"
         included[name] = digest(post)
         folder = Path(root) / "board" / "made" / name / f"r{n:03d}"
@@ -170,11 +180,26 @@ def compose_digest(root, plan, n):
     return text, included, absent, made, unmade
 
 
-def attributed(text, plan):
-    """The board as the operator reads it: each seat named by harness/model."""
-    for seat in plan["seats"]:
-        text = text.replace(f"({seat['id']})", f"({seat['id']}, {seat['harness']}/{seat['model']})")
-    return text
+# A post's header line, as `compose_digest` writes it: label, seat id, mark.
+HEADER = re.compile(r"^(## .*  )\(([^()\n]+)\)((?:  \[no web\])?)$", re.MULTILINE)
+
+
+def attributed(text, plan, served=None):
+    """A digest written before `attributed.md` existed, as the operator reads it.
+
+    The model is the version that answered (`served`, from the round's
+    receipts), falling back to the plan's. Only header lines change: a post
+    that writes "(one)" in its own words keeps its words.
+    """
+    seats = {s["id"]: s for s in plan["seats"]}
+
+    def label(match):
+        seat = seats.get(match.group(2))
+        if not seat:
+            return match.group(0)
+        model = (served or {}).get(seat["id"]) or seat["model"]
+        return f"{match.group(1)}({seat['id']}, {seat['harness']}/{model}){match.group(3)}"
+    return HEADER.sub(label, text)
 
 
 def collect_made(root, plan, seat, n):
@@ -237,6 +262,10 @@ def promote(root, n):
     out = root / "board" / "rounds" / f"r{n:03d}"
     out.mkdir(parents=True, exist_ok=True)
     (out / "digest.md").write_text(text, encoding="utf-8")
+    # The operator's attributed copy, composed now rather than rewritten from
+    # the seats' copy later, so only real headers carry the model.
+    (out / OPERATOR).write_text(compose_digest(root, plan, n, served=_served(root, plan, n))[0],
+                                encoding="utf-8")
     write(out / "digest.json", {"round": n, "order": board_order(plan["seats"], n),
                                 "posts": included, "made": made, "absent": absent,
                                 "deliverable": deliverable(plan, n, root), "unmade": unmade,
@@ -256,6 +285,16 @@ def published_rounds(root):
     return sorted(int(p.name[1:]) for p in (Path(root) / "board" / "rounds").glob("r[0-9][0-9][0-9]"))
 
 
+def _served(root, plan, n):
+    out = {}
+    for seat in plan["seats"]:
+        receipt = Path(root) / "records" / seat["id"] / f"r{n:03d}" / "receipt.json"
+        model = read(receipt).get("model") if receipt.exists() else None
+        if model:
+            out[seat["id"]] = model
+    return out
+
+
 def text(root, plan, *, round_number=None, attribute=True):
     numbers = published_rounds(root)
     if round_number is not None:
@@ -265,7 +304,12 @@ def text(root, plan, *, round_number=None, attribute=True):
     parts = []
     for n in numbers:
         body = (Path(root) / "board" / "rounds" / f"r{n:03d}" / "digest.md").read_text(encoding="utf-8")
-        parts.append(attributed(body, plan) if attribute else body)
+        operator = Path(root) / "board" / "rounds" / f"r{n:03d}" / OPERATOR
+        if attribute and operator.exists():
+            parts.append(operator.read_text(encoding="utf-8"))
+        else:
+            # A run promoted before the operator's copy existed.
+            parts.append(attributed(body, plan, _served(root, plan, n)) if attribute else body)
     return "\n".join(parts)
 
 

@@ -16,7 +16,6 @@ import subprocess
 import threading
 import time
 import uuid
-from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -63,6 +62,11 @@ def turn_prompt(root, plan, seat, n, *, cold=False):
                         f"board/round-{n - 1:03d}/digest.md and earlier rounds are beside it. "
                         "Read them, then post." if seat["visibility"] == "board"
                         else "\nPost now.")
+    elif cold and seat["visibility"] != "board":
+        # No board is ever staged for this seat, so it cannot catch up by
+        # reading one; it starts over from the assignment.
+        text = (start + "\nYour earlier session could not be resumed. You work on your own and "
+                "do not see the others' posts; post now from the assignment above.")
     elif cold:
         text = (start + "\nYou are joining a room already in progress. Read the boards under "
                 f"board/, beginning with board/round-{n - 1:03d}/digest.md, then post as the "
@@ -147,7 +151,7 @@ def open_round(root, plan, n):
         target.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target / "digest.md")
     event(root, round=n, event="board-published", digest_sha256=digest(source))
-    if seal.judge_of(plan) in board.acting(plan, n):
+    if seal.judge_of(plan) in board.acting(plan, n) and not seal.nothing_to_judge(root, plan, n):
         seal.stage_for_judge(root, plan, n)
     return source
 
@@ -399,6 +403,21 @@ def continue_seat(root, n, name, *, timeout=None):
     root, plan = runs.load(root)
     seat = seat_named(plan, name)
     runs.require_environment(root, plan)
+    # The run lock, as `run` and `promote` take it: a held round is not
+    # playing, so it is free, and holding it keeps a second continue, a
+    # promote that would file the seat as absent mid-retry, and a run that
+    # would launch the same turn again all out until this one is done.
+    try:
+        with lock(root / "run.lock"):
+            return _continue_seat(root, plan, seat, n, name, timeout=timeout)
+    except RuntimeError as exc:
+        if "another operator owns" in str(exc):
+            raise RuntimeError(f"{plan['name']} is busy: a round, a promote or another "
+                               "continue holds it; retry once that finishes") from exc
+        raise
+
+
+def _continue_seat(root, plan, seat, n, name, *, timeout=None):
     record = root / "records" / name / f"r{n:03d}"
     state = read(state_path(root, name))
     attempt = state.get("rounds", {}).get(str(n))
@@ -408,6 +427,9 @@ def continue_seat(root, n, name, *, timeout=None):
         raise ValueError(f"{name} already answered round {n}")
     if board.post_path(root, name, n).exists():
         raise RuntimeError(f"round {n} is already published for {name}")
+    if n in board.published_rounds(root):
+        raise RuntimeError(f"round {n} is published without {name}, so its board is fixed; a "
+                           "retaken turn could never join it. Play the next round instead")
     harness = harnesses.get(seat["harness"])
     stop = harness.classify_stop(record)
     if not stop:
@@ -463,10 +485,24 @@ def run_round(root, n, *, jobs=None, timeout=None):
         # one account meet the same quota wall together, while seats on
         # different harnesses are independent and should not wait for it.
         per_harness = plan.get("per_harness") or 1
-        gates = defaultdict(lambda: threading.Semaphore(max(1, per_harness)))
+        # Built before any worker starts: created lazily inside the workers,
+        # two seats of one harness could each make a gate of their own.
+        gates = {s["harness"]: threading.Semaphore(max(1, per_harness)) for s in plan["seats"]}
+        # `jobs` caps the whole round. Taken after the harness gate, always in
+        # that order, so no seat holds the round's slot while it waits on its
+        # harness. Prepare's default sums each harness's cap, so this binds
+        # only when a plan or `--jobs` asks for fewer.
+        overall = threading.Semaphore(max(1, jobs))
         event(root, round=n, event="round-opened", jobs=jobs, per_harness=per_harness)
         open_round(root, plan, n)
         speaking = board.acting(plan, n)
+        if seal.nothing_to_judge(root, plan, n):
+            # Every attempt failed, so the judge has no letters; it rests and
+            # the round records it as absent, as a judge that failed would be.
+            judge = seal.judge_of(plan)
+            speaking = [s for s in speaking if s != judge]
+            event(root, round=n, seat=judge, event="nothing-to-judge",
+                  judged=seal.judged_round(plan, n))
         for seat in plan["seats"]:
             if seat["id"] not in speaking:
                 event(root, round=n, seat=seat["id"], event="resting")
@@ -474,7 +510,7 @@ def run_round(root, n, *, jobs=None, timeout=None):
 
         def task(seat):
             try:
-                with gates[seat["harness"]]:
+                with gates[seat["harness"]], overall:
                     return seat["id"], run_seat(root, plan, seat, n, timeout=timeout)
             except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
                 event(root, round=n, seat=seat["id"], event="stopped", error=str(exc))
@@ -581,8 +617,11 @@ def _unfinished(root, plan, *, published, budget, held, withheld, converged):
     if held:
         waiting = ", ".join(held[0].get("waiting_on") or []) or "a seat"
         return f"round {held[0].get('round')} is held on {waiting}"
-    if withheld:
-        n = seal.pending(root, plan)[-1]
+    # Read once: `withheld` was computed earlier, and an unseal in between
+    # can empty the list.
+    pending = seal.pending(root, plan) if withheld else []
+    if pending:
+        n = pending[-1]
         rules = seal.judge_round(root, plan, n)
         if rules and rules not in published:
             return f"the judge {seal.judge_of(plan)} has yet to rule on round {n}"
@@ -613,8 +652,9 @@ def next_step(root, plan, *, published, budget, held, withheld, converged, gone=
         more = f" (and {len(waiting) - 1} more)" if len(waiting) > 1 else ""
         return (f"convene continue {name} {first}{more} once the window resets, "
                 f"then convene promote {name} {held[0].get('round')}")
-    if withheld:
-        n = seal.pending(root, plan)[-1]
+    pending = seal.pending(root, plan) if withheld else []
+    if pending:
+        n = pending[-1]
         rules = seal.judge_round(root, plan, n)
         # Without an environment the judge seat cannot rule, and the round is
         # read sealed by hand like any other.
@@ -648,10 +688,16 @@ def next_step(root, plan, *, published, budget, held, withheld, converged, gone=
     return f"convene board {name}, then convene export {name} DIR"
 
 
-def status(root):
-    """A read-only view, safe while a run is in progress."""
+def status(root, *, reveal=False):
+    """A read-only view, safe while a run is in progress.
+
+    For a fanout, trail rows that carry a seat are always left out of
+    `last_events`, because a seat beside its post's hash is the key;
+    ``reveal`` keeps them, and its caller records the look.
+    """
     root, plan = runs.load(root, verify=False)
     withheld = seal.withheld(root, plan)
+    masked = seal.masked(root, plan)
     budget = board.budget(root, plan)
     digests = {n: read(root / "board" / "rounds" / f"r{n:03d}" / "digest.json")
                for n in board.published_rounds(root)}
@@ -668,7 +714,7 @@ def status(root):
                                         "quota_stop", "quota_resets_at",
                                         "compaction_observed")}
             receipts[n]["tier"] = (got.get("isolation") or {}).get("tier")
-            if n in withheld:
+            if n in masked:
                 # Seconds and tool counts are near-unique per seat: printed
                 # beside the seat id they are the identity key by arithmetic.
                 receipts[n]["seconds"] = receipts[n]["tool_calls"] = "withheld"
@@ -712,12 +758,25 @@ def status(root):
     # unless its latest signal says so again.
     unphased = len(plan["phases"]) == 1 and not plan["phases"][0].get("seats")
     converged = unphased and bool(signals) and signals[-1]["converged"]
-    warned = sum(len(got.get("warnings") or [])
-                 for one in seats.values() for got in one["receipts"].values())
+    # A letter that names its author is a fact about how the round may be
+    # read, so it counts with the seats' warnings and is printed with them.
+    naming = [f"round {m}: {line}" for m in seal.sealed_rounds(root)
+              for line in seal.naming_warnings(seal.naming_leads(root, m))]
+    naming += [seal.reveal_warning(row) for row in seal.revealed(root)]
+    naming += [f"round {m}: no attempt posted, so there is nothing to judge; prepare the "
+               "run again to retry" for m in seal.empty_rounds(root, plan)]
+    if seal.blind(plan) and not reveal:
+        # Raw rows pair a seat with its post's hash and its files, which is
+        # the key. Decided by kind, not by what is withheld at this instant:
+        # a round's `promoted` rows land before it is published, when nothing
+        # is withheld yet. `status --json --reveal` keeps them and records it.
+        rows = [row for row in rows if "seat" not in row]
+    warned = len(naming) + sum(len(got.get("warnings") or [])
+                               for one in seats.values() for got in one["receipts"].values())
     gone = runs.environment_gone(root, plan)
     return {"run": str(root), "name": plan["name"], "title": plan["title"], "kind": plan["kind"],
             "environment": {"path": str(runs.environment(root, plan)), "gone": gone},
-            "sealed": seal.sealed_rounds(root), "withheld": withheld,
+            "sealed": seal.sealed_rounds(root), "withheld": withheld, "naming": naming,
             "rounds": budget, "declared_rounds": plan["rounds"],
             "phases": plan["phases"], "published_rounds": published, "held": still_held,
             "convergence": signals, "converged": converged, "warnings": warned,
@@ -829,6 +888,7 @@ def render_status(data):
         lines.append(f"  blind: round {_spans(data['withheld'])} is read sealed; "
                      + ("sealed so far: " + ", ".join(f"r{n:03d}" for n in data["sealed"])
                         if data["sealed"] else "no drafts lettered yet"))
+    lines += [f"  ! {line}" for line in data.get("naming") or []]
     if data["chair"]["queued"]:
         lines.append("  chair note queued for round " + ", ".join(str(r) for r in data["chair"]["queued"]))
     for name, seat in data["seats"].items():
@@ -886,7 +946,11 @@ def usage(root):
                 totals[key] += counted[key]
             if counted["cost_usd"] is not None:
                 cost, priced = cost + counted["cost_usd"], priced + 1
-        out.append({"seat": seat["id"], "harness": seat["harness"], "model": seat["model"],
+        # The versions that answered, as every other attributed view names them.
+        served = sorted({read(p).get("model") for p in (root / "records" / seat["id"]).glob(
+            "r[0-9][0-9][0-9]/receipt.json")} - {None})
+        out.append({"seat": seat["id"], "harness": seat["harness"],
+                    "model": ", ".join(served) or seat["model"], "requested_model": seat["model"],
                     "turns": turns, **totals, "cost_usd": cost if priced else None})
     return out
 

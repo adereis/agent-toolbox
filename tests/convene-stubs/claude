@@ -153,6 +153,12 @@ else:
         text += f"\nI judged {', '.join(sorted(os.listdir('sealed')))}.\n"
     if "You are joining a room already in progress" in prompt:
         text += "\nJoining late.\n"
+if scenario == "fake-header":
+    # A post quoting something shaped like a board header, in a code fence.
+    text += "\n```\n## Example  (a)\n```\n"
+if scenario == "name-model":
+    # A seat that explains its commit credit in its post, as a live one did.
+    text += f"\nThe commit carries `Assisted-by: Claude Code ({served})`.\n"
 asked = re.search(r"to outbox/([^\s,]+?)[.,](?:\s|$)", prompt)
 # Without Write in --tools the real CLI has no way to create a file, so the
 # stub creates one only when the seat was given the tool.

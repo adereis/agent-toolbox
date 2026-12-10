@@ -5,15 +5,15 @@
 #   convene run <name>
 #   convene board <name>
 #
-# Every field under [defaults] can be repeated inside a [[seats]] table to
-# override it for that seat. Fields shown with their default value.
+# Every seat-default field at the top level can be repeated inside a
+# [[seats]] table to override it for that seat. Fields shown with their default value.
 
 schema = 1
 kind = "panel"
 title = "Review the change"
 rounds = 1                    # this version runs one round
-jobs = 1                      # seats in parallel; 1 because seats on one
-                              # account hit the same quota wall together
+# jobs = 1                    # cap on seats at once; unset, up to two per harness
+                              # run, since only seats on one account share a quota
 
 # Seat defaults. The isolation tier is not one: every seat runs under the
 # strongest tier the machine has, frozen and stamped on every receipt.
@@ -44,8 +44,8 @@ author did not think of.
 
 # Extra material every seat gets, beside the generated diff.patch and
 # log.txt. Paths are relative to the project root unless relative_to = "plan".
-# A label is what the seats are told; a filename carrying a verdict or an
-# author name would put that in the room.
+# A label is what the seats are told; give one when a filename carries a
+# verdict, which would steer the review. Who made the change is no verdict.
 # [[materials]]
 # path = "docs/design.md"
 # label = "the design note the change claims to implement"
@@ -70,4 +70,4 @@ persona = "sec-urity"
 # label = "the threat model"
 
 [synthesis]
-by = "operator"               # the foreground Claude reads the board and writes synthesis.md
+by = "operator"               # the operator (the agent running convene) reads the board and writes synthesis.md
