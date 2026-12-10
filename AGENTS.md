@@ -94,13 +94,14 @@ identity out of unit arguments, runtime state, logs, and wake messages.
 The shared watcher loops honour a per-session idle flag (`IdleFlag` in
 `tools/_usage_pacing.py`): one file per harness and session, present only
 while the session said it is idle, so absence is busy and a session that
-never marks itself or dies mid-task is woken as before. An event found while
-idle is withheld, never dropped: the watcher keeps watching and reports it
-once busy, if it still holds. Only Claude Code wires the flag today, keyed by
-`CLAUDE_CODE_SESSION_ID` and cleared by a `UserPromptSubmit` hook; the flag
-commands must never exit 2, which blocks a prompt from that hook. Codex and
-agy pass no flag and behave as before until each has a verified session id
-and prompt-start hook.
+never marks itself or dies mid-task is woken as before. The alarm holds an
+event while idle and reports it once busy if it still holds. A wake that
+reaches its release while idle waits for the next pause. Claude Code keys
+its flag by `CLAUDE_CODE_SESSION_ID`. Codex keys its flag by
+resolved Codex home and thread UUID, passes the state home to its systemd
+worker, and checks the flag before queueing RESUME. Both support clearing
+their flag from `UserPromptSubmit` hook JSON. The hook commands must never
+exit 2, which blocks the prompt. Antigravity passes no flag.
 
 ## Convene plugin
 

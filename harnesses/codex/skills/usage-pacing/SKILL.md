@@ -30,21 +30,22 @@ Run the commands from the current thread. The utility gets the exact UUID
 from `CODEX_THREAD_ID` and uses the local daemon for the current
 `CODEX_HOME`. Supply `--thread UUID` before the command only if the
 environment lacks the ID and the current UUID is known. Never infer it from
-session recency. These commands need access to the local daemon and user
-systemd sockets. If the sandbox blocks socket access, use the shell tool's
-normal escalation path.
+session recency. `arm`, `status`, and `off` use the local daemon or user
+systemd sockets. `idle` and `busy` write the thread's local state. If the
+sandbox blocks required access, use the shell tool's normal escalation path.
 
 - `arm` starts one wake service for this thread and reports its state.
-- `status` prints both quota windows and the current verdict. If the
-  worker is taking its first reading, check again before starting work.
+- `status` prints the idle flag, both quota windows, and the current verdict.
+  If the worker is taking its first reading, check again before starting work.
+- `idle` marks the thread idle after all work finishes. `busy` clears the flag.
 - `off` stops this thread's service. When invoked with `off`, run it,
   confirm pacing is off, and stop.
 
-Arm before starting autonomous work. Tell the user the current window
-readings and whether the wake is armed. A failed quota read or unavailable
-service means pacing is unavailable. Report the error and continue
-authorized work. If the service is alive but reports a stale reading, it
-will retry. Check again at the next work checkpoint.
+Run `busy` and `arm` before starting autonomous work. Tell the user the
+current window readings and whether the wake is armed. A failed quota read
+or unavailable service means pacing is unavailable. Report the error and
+continue authorized work. If the service is alive but reports a stale
+reading, it will retry. Check again at the next work checkpoint.
 
 ## Active work
 
@@ -83,6 +84,19 @@ Leave builds, tests, and other quota-free jobs running. Report the window,
 earliest wake time, and that the user can say “keep going” to override.
 Keep the wake service armed and end the turn.
 
+## Idle and busy
+
+- Run `idle` as the last command of a turn that leaves nothing pending.
+  Keep the thread busy if there is a subagent running, a job whose result
+  you are waiting for, or unfinished work waiting for a quota reset.
+- Run `busy` before doing work started by a notification. For user prompts,
+  the optional `UserPromptSubmit` hook clears the flag before work starts.
+  If the hook is unavailable or unverified, run `busy` at the start of
+  every turn that does work. See the Codex README for hook setup.
+- While the thread is idle, a quota release queues no continuation. The
+  service keeps polling for the next pause. A missing flag means busy,
+  so interrupted work still wakes after a reset.
+
 ## Waking and staying on
 
 The service can queue a RESUME event even if quota exhaustion cut off the
@@ -92,11 +106,11 @@ is PAUSE again, wait for the next wake. Otherwise, if work was paused or
 interrupted, resume it at full steam: check any work in flight when the
 pause began, resume interrupted agent tasks as needed, and continue the
 authorized plan at full effort and original scope. If nothing is pending,
-stay idle. The service keeps watching across resets.
+run `idle`. The service keeps watching across resets.
 
 Once enabled, pacing and its wake service stay active for the remainder of
 the session until the user explicitly turns it off (`$usage-pacing off`).
 Do **not** run `off` just because a task or autonomous run finished. If a
 `RESUME` event wakes the thread while nothing is pending, verify it with
 `status --wake-id ID`, confirm no work is pending, leave the service
-running, and return to idle.
+running, and run `idle`.

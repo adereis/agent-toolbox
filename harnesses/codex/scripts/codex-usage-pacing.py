@@ -15,8 +15,8 @@ from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 from _usage_pacing import (  # noqa: E402
-    ADVISE_AT, MAX_PARALLEL, WINDOWS, Snapshot, Unavailable, clock, pause_line,
-    verdict, window_line,
+    ADVISE_AT, MAX_PARALLEL, WINDOWS, IdleFlag, Snapshot, Unavailable, clock,
+    pause_line, verdict, window_line,
 )
 
 POLL = 60
@@ -146,9 +146,13 @@ def require_success(result):
     return result.stdout
 
 
-def service_name(home, thread):
+def thread_scope(home, thread):
     scope = hashlib.sha256(os.fsencode(home)).hexdigest()[:16]
-    return f"codex-usage-pacing-{scope}-{thread}"
+    return f"{scope}-{thread}"
+
+
+def service_name(home, thread):
+    return f"codex-usage-pacing-{thread_scope(home, thread)}"
 
 
 def service_info(name):
@@ -169,7 +173,7 @@ def queue_wake(codex, daemon, invocation):
         "If the watcher still matches and earlier authorized work is unfinished, "
         "resume it at full effort from its last checkpoint and recover any "
         "interrupted steps. If nothing is pending, leave the service running and "
-        "return to idle. If the watcher was stopped or replaced, discard this event."
+        "mark the thread idle. If the watcher was stopped or replaced, discard this event."
     )
     result = run(codex, "queue", "--remote", f"unix://{daemon.socket}", "--resume",
                  "--thread", daemon.thread_id, "--message", message)
@@ -190,7 +194,7 @@ def write_reading(directory, invocation, wake, snapshot=None, error=None):
     temporary.replace(directory / "reading.json")
 
 
-def watch(daemon, codex):
+def watch(daemon, codex, flag):
     if not (os.environ.get("RUNTIME_DIRECTORY") and os.environ.get("INVOCATION_ID")):
         raise Unavailable("Start the wake service with arm.")
     directory = Path(os.environ["RUNTIME_DIRECTORY"])
@@ -212,9 +216,10 @@ def watch(daemon, codex):
                 previous_error = None
             ready = wake.observe(snapshot, time.time())
             if ready:
+                # A release while idle has no work to resume. Keep polling for the next pause.
                 wake.deadline = None
             write_reading(directory, invocation, wake, snapshot)
-            if ready:
+            if ready and not flag.idle():
                 queue_wake(codex, daemon, invocation)
         time.sleep(wake.delay(time.time()))
 
@@ -258,8 +263,26 @@ def installed_codex():
     return os.path.abspath(codex)
 
 
+def thread_id(value, error_message):
+    try:
+        return str(UUID(value if isinstance(value, str) else ""))
+    except ValueError as error:
+        raise Unavailable(error_message) from error
+
+
+def hook_thread():
+    try:
+        payload = json.load(sys.stdin)
+    except ValueError as error:
+        raise Unavailable("Expected the Codex UserPromptSubmit JSON object on stdin.") from error
+    if not isinstance(payload, dict):
+        raise Unavailable("Expected the Codex UserPromptSubmit JSON object on stdin.")
+    return thread_id(payload.get("session_id"), "The Codex hook did not supply a valid session_id.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.set_defaults(hook=False)
     parser.add_argument("--thread", default=os.environ.get("CODEX_THREAD_ID"),
                         help="exact saved session UUID (default: CODEX_THREAD_ID)")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -267,25 +290,38 @@ def main(argv=None):
     status.add_argument("--wake-id", help="verify a queued wake belongs to this service invocation")
     commands.add_parser("arm", help="start the wake service for this thread")
     commands.add_parser("off", help="stop the wake service for this thread")
+    commands.add_parser("idle", help="mark finished work; withhold automatic wakes")
+    busy = commands.add_parser("busy", help="mark work in progress; allow automatic wakes")
+    busy.add_argument("--hook", action="store_true", help="read the thread UUID from UserPromptSubmit JSON")
     worker = commands.add_parser("watch", help="run the systemd worker")
     worker.add_argument("--codex", required=True)
     args = parser.parse_args(argv)
 
+    flag_command = args.command in ("idle", "busy")
     try:
-        if sys.platform != "linux":
+        if not flag_command and sys.platform != "linux":
             raise Unavailable("Automatic wake requires Linux user systemd. "
                               "Use /status and resume the thread manually on this platform.")
-        try:
-            thread = str(UUID(args.thread or ""))
-        except ValueError as error:
-            raise Unavailable("Run inside the Codex thread or pass its exact UUID with --thread.") from error
+        thread = hook_thread() if args.hook else thread_id(
+            args.thread, "Run inside the Codex thread or pass its exact UUID with --thread.")
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()
+        state_home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state").resolve()
+        flag = IdleFlag("codex", thread_scope(home, thread), {"XDG_STATE_HOME": str(state_home)})
+        if flag_command:
+            if args.command == "idle":
+                flag.set_idle()
+            else:
+                flag.set_busy()
+            if not args.hook:
+                print(f"session: {args.command}")
+            return 0
+
         name = service_name(home, thread)
         runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / name
         daemon = Daemon(home / "app-server-control/app-server-control.sock", thread)
 
         if args.command == "watch":
-            watch(daemon, args.codex)
+            watch(daemon, args.codex, flag)
             return 0
         invocation = service_info(name)
         if args.command == "off":
@@ -302,7 +338,8 @@ def main(argv=None):
                 "systemd-run", "--user", "--collect", "--expand-environment=no",
                 "--unit=" + name, "--property=Type=exec",
                 "--property=RuntimeDirectory=" + name, "--property=RuntimeDirectoryMode=0700",
-                "--setenv=CODEX_HOME=" + str(home), sys.executable, "-u",
+                "--setenv=CODEX_HOME=" + str(home), "--setenv=XDG_STATE_HOME=" + str(state_home),
+                sys.executable, "-u",
                 str(Path(__file__).resolve()), "--thread", thread, "watch", "--codex", codex,
             )
             # Another arm can win while this one is checking the daemon.
@@ -310,6 +347,7 @@ def main(argv=None):
             if not invocation:
                 require_success(result)
                 raise Unavailable(f"The wake service exited. Inspect journalctl --user -u {name}.service.")
+        print(f"session: {'idle' if flag.idle() else 'busy'}", flush=True)
         if invocation:
             print(f"wake: armed ({name}.service)", flush=True)
             snapshot, deadline = read_watcher(runtime, invocation)
@@ -324,7 +362,8 @@ def main(argv=None):
         show_status(snapshot, deadline)
     except (Unavailable, ReadError, OSError) as error:
         print(f"usage-pacing: {error}", file=sys.stderr)
-        return 2
+        # Codex treats a UserPromptSubmit hook exiting 2 as a blocked prompt.
+        return 1 if flag_command else 2
     return 0
 
 

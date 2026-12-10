@@ -117,6 +117,7 @@ class WakeTests(unittest.TestCase):
         snapshots = [reading(five=(100, reset)), pacing.ReadError("temporary error"),
                      reading(now=reset + 180), reading(now=reset + 240)]
         with tempfile.TemporaryDirectory(dir=Path.home() / "tmp") as directory:
+            flag = pacing.IdleFlag("codex", THREAD, {"XDG_STATE_HOME": directory})
             environment = {"RUNTIME_DIRECTORY": directory, "INVOCATION_ID": INVOCATION}
             with patch.dict(os.environ, environment), \
                  patch.object(pacing.time, "time", side_effect=[
@@ -126,10 +127,48 @@ class WakeTests(unittest.TestCase):
                  patch.object(pacing, "queue_wake") as queue, \
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
                  self.assertRaises(StopIteration):
-                pacing.watch(daemon, "/fictional/codex")
+                pacing.watch(daemon, "/fictional/codex", flag)
             queue.assert_called_once_with("/fictional/codex", daemon, INVOCATION)
             published = json.loads((Path(directory) / "reading.json").read_text())
             self.assertIsNone(published["deadline"])
+
+    def test_idle_release_keeps_watching_for_next_pause(self):
+        daemon = pacing.Daemon(Path("/fictional.sock"), THREAD)
+        first_reset = NOW + 60
+        first_release = first_reset + pacing.MARGIN
+        next_pause = first_release + 2 * pacing.POLL
+        next_reset = next_pause + 60
+        next_release = next_reset + pacing.MARGIN
+        snapshots = iter([
+            reading(five=(100, first_reset)),
+            reading(now=first_release),
+            reading(now=first_release + pacing.POLL),
+            reading(five=(100, next_reset), now=next_pause),
+            reading(now=next_release),
+        ])
+        now = NOW
+        queued_at = []
+
+        def read():
+            nonlocal now
+            snapshot = next(snapshots)
+            now = snapshot.fetched
+            if now == first_release + pacing.POLL:
+                flag.set_busy()
+            return snapshot
+
+        with tempfile.TemporaryDirectory(dir=Path.home() / "tmp") as directory:
+            flag = pacing.IdleFlag("codex", THREAD, {"XDG_STATE_HOME": directory})
+            flag.set_idle()
+            environment = {"RUNTIME_DIRECTORY": directory, "INVOCATION_ID": INVOCATION}
+            with patch.dict(os.environ, environment), \
+                 patch.object(pacing.time, "time", side_effect=lambda: now), \
+                 patch.object(pacing.time, "sleep"), \
+                 patch.object(daemon, "read", side_effect=read), \
+                 patch.object(pacing, "queue_wake", side_effect=lambda *_: queued_at.append(now)), \
+                 self.assertRaises(StopIteration):
+                pacing.watch(daemon, "/fictional/codex", flag)
+        self.assertEqual(queued_at, [next_release])
 
     def test_queue_targets_exact_thread_and_warns_without_queueing_twice(self):
         daemon = pacing.Daemon(Path("/fictional.sock"), THREAD)
@@ -164,6 +203,18 @@ class ServiceTests(unittest.TestCase):
         run.assert_called_once_with("systemctl", "--user", "stop", service + ".service")
         read.assert_not_called()
 
+    def test_arm_passes_the_callers_state_home_to_systemd(self):
+        env = {"CODEX_HOME": "/fictional/home", "XDG_STATE_HOME": "/fictional/pacing state",
+               "XDG_RUNTIME_DIR": "/fictional/runtime", "CODEX_THREAD_ID": THREAD}
+        with patch.dict(os.environ, env), \
+             patch.object(pacing.Daemon, "read"), \
+             patch.object(pacing, "installed_codex", return_value="/fictional/codex"), \
+             patch.object(pacing, "service_info", side_effect=[None, INVOCATION]), \
+             patch.object(pacing, "read_watcher", return_value=(None, None)), \
+             patch.object(pacing, "run") as run, redirect_stdout(io.StringIO()):
+            self.assertEqual(pacing.main(["arm"]), 0)
+        self.assertIn("--setenv=XDG_STATE_HOME=" + env["XDG_STATE_HOME"], run.call_args.args)
+
     def test_stale_queued_wake_cannot_activate_a_replaced_service(self):
         with patch.object(pacing, "service_info", return_value=INVOCATION), \
              patch.object(pacing.Daemon, "read") as read, redirect_stderr(io.StringIO()):
@@ -182,6 +233,67 @@ class ServiceTests(unittest.TestCase):
                 snapshot, deadline = pacing.read_watcher(directory, INVOCATION)
             self.assertEqual(snapshot.hot(NOW), quota.hot(NOW))
             self.assertEqual(deadline, wake.deadline)
+
+
+class IdleFlagTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory(dir=Path.home() / "tmp"))
+        self.home = Path(directory) / "codex"
+        self.env = {"CODEX_HOME": str(self.home), "XDG_STATE_HOME": directory, "CODEX_THREAD_ID": THREAD}
+        self.enterContext(patch.dict(os.environ, self.env))
+
+    def flag(self, thread=THREAD, home=None):
+        return pacing.IdleFlag("codex", pacing.thread_scope(home or self.home, thread), self.env)
+
+    def test_commands_toggle_only_this_thread_without_systemd(self):
+        other_thread = self.flag(OTHER)
+        other_home = self.flag(home=self.home.with_name("other-codex"))
+        other_thread.set_idle()
+        other_home.set_idle()
+        with patch.object(pacing, "run") as run, redirect_stdout(io.StringIO()):
+            self.assertEqual(pacing.main(["idle"]), 0)
+            self.assertTrue(self.flag().idle())
+            self.assertEqual(pacing.main(["busy"]), 0)
+        run.assert_not_called()
+        self.assertFalse(self.flag().idle())
+        self.assertTrue(other_thread.idle())
+        self.assertTrue(other_home.idle())
+
+    def test_prompt_hook_clears_payload_thread_instead_of_environment_thread(self):
+        self.flag().set_idle()
+        self.flag(OTHER).set_idle()
+        payload = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": OTHER})
+        stdout = io.StringIO()
+        with patch.object(pacing.sys, "stdin", io.StringIO(payload)), redirect_stdout(stdout):
+            self.assertEqual(pacing.main(["busy", "--hook"]), 0)
+        self.assertTrue(self.flag().idle())
+        self.assertFalse(self.flag(OTHER).idle())
+        self.assertEqual(stdout.getvalue(), "")
+
+    def test_invalid_payload_does_not_clear_flag_or_block_prompt(self):
+        self.flag().set_idle()
+        for payload in ("{", "[]", "{}", '{"session_id": 42}', '{"session_id": "../other"}'):
+            with self.subTest(payload=payload), \
+                 patch.object(pacing.sys, "stdin", io.StringIO(payload)), redirect_stderr(io.StringIO()):
+                self.assertEqual(pacing.main(["busy", "--hook"]), 1)
+        self.assertTrue(self.flag().idle())
+
+    def test_hook_filesystem_error_does_not_block_prompt(self):
+        payload = json.dumps({"session_id": THREAD})
+        stderr = io.StringIO()
+        with patch.object(pacing.sys, "stdin", io.StringIO(payload)), \
+             patch.object(pacing.IdleFlag, "set_busy", side_effect=PermissionError("denied")), \
+             redirect_stderr(stderr):
+            self.assertEqual(pacing.main(["busy", "--hook"]), 1)
+        self.assertIn("denied", stderr.getvalue())
+
+    def test_status_reports_idle_flag(self):
+        self.flag().set_idle()
+        stdout = io.StringIO()
+        with patch.object(pacing, "service_info", return_value=INVOCATION), \
+             patch.object(pacing, "read_watcher", return_value=(None, None)), redirect_stdout(stdout):
+            self.assertEqual(pacing.main(["status"]), 0)
+        self.assertIn("session: idle", stdout.getvalue())
 
 
 if __name__ == "__main__":

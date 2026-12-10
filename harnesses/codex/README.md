@@ -18,7 +18,9 @@ fan-out to three agents. It pauses at 95% of that window or at the weekly
 threshold, which rises to 98% for the final 16 hours and 100% for the final
 two hours. A user service polls each minute and queues a continuation on
 the same thread two minutes after the last blocking window releases.
-The service checks for fresh quota before sending the continuation.
+The service checks for fresh quota before sending the continuation. It
+keeps polling while the thread is idle and skips continuations during
+that time.
 
 Install the skill and utility together, then open a fresh Codex CLI session.
 
@@ -43,6 +45,44 @@ session. API billing and custom model providers are outside this workflow.
 The watcher survives the current turn and ends on user-service shutdown.
 During an active turn the assistant checks quota at work checkpoints.
 An already-running tool can finish before the next check.
+
+### Idle threads
+
+`idle` marks a thread whose work is finished. `busy` clears that flag, and
+`status` reports it. If Codex is waiting for a build, a subagent, or a quota
+reset before continuing, the thread stays busy. The flag belongs to one
+Codex home and thread UUID. It lives under
+`$XDG_STATE_HOME/agent-toolbox/usage-pacing/codex/` (`~/.local/state` when
+`XDG_STATE_HOME` is unset). A new or unmarked thread is busy.
+
+To clear the flag before a user prompt runs, merge this optional hook into
+`$CODEX_HOME/hooks.json` (`~/.codex/hooks.json` by default). Adjust the
+script path if you installed it elsewhere. Open `/hooks` in Codex to review
+and trust the new hook. Use the same `CODEX_HOME` and `XDG_STATE_HOME` for
+the daemon and the tool shell.
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/scripts/codex-usage-pacing.py\" busy --hook"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The hook reads the prompt's session UUID from stdin and clears only that
+thread's flag. Invalid input or a filesystem error is reported without
+blocking the prompt. When working without the hook, run `busy` at the
+start of each working turn. After upgrading an already armed watcher,
+run `off` and `arm` in that thread to start the updated worker.
 
 ## Personal configuration template
 
