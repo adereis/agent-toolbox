@@ -63,6 +63,26 @@ the user's words do not settle it, choose `blind` for an opinion and
 it does not combine with `--no-repo`. A follow-up keeps its ask's
 context.
 
+## Trusted or jailed
+
+The seat runs in a jail by default: it sees its question, its staged
+files and, with a repository, that repository read-only. `--trusted`
+runs it on the host as the user instead, the way your own subagent runs:
+their own harness home and logins, and any file they can open,
+reachable by its path. `--dir DIR` (repeatable) names a directory it
+works in, writable with `--tools write`. Use `--trusted` when the user
+treats the other model as a helper ("have codex fix the styles in
+~/site", "ask agy to look at the renders in my scratchpad") or the files
+it needs are spread across the machine. Keep the jail when the point is
+an independent opinion. A trusted agy seat always runs with `--context
+full`, because nothing points agy away from the user's `~/.gemini`. The
+receipt says tier `none` and prints `gave: trusted, ...`.
+
+```bash
+convene ask codex/terra --trusted --context full --tools write --dir ~/site \
+  "Make the footer links in ~/site/layouts/partials/footer.html readable on a phone."
+```
+
 ## Writing the question
 
 The seat sees none of this conversation. Write the question the way you
@@ -236,7 +256,8 @@ convene ask --to NAME "And what happens when the timeout is zero?"
 `NAME` is the run name from the `---` line. The seat resumes its own
 session on the same model version, so write the follow-up as the next
 message of a conversation, not as a fresh brief. Persona, tools, context,
-web, images, clone and files are fixed when the ask starts. Ask again from scratch for a different
+web, images, clone, files, trust and directories are fixed when the ask
+starts. Ask again from scratch for a different
 seat or a different topic.
 
 ## When to use something else
@@ -245,7 +266,8 @@ seat or a different topic.
   competing implementations: that is a convene panel, room or fanout.
   Use the `convene` skill, which proposes the plan before it spends quota.
 - A helper on your own harness with your tools and context: use your
-  harness's own subagent.
+  harness's own subagent. For another vendor's model as such a helper,
+  use `--trusted --context full`.
 
 ## Housekeeping
 

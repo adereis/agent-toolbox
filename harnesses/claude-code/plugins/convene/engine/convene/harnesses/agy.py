@@ -243,6 +243,9 @@ class Antigravity(Harness):
             raise ValueError("agy exposes no native fork")
         if mode != "start":
             args += ["--conversation", session_id]
+        for directory in seat.get("dirs") or []:
+            # A trusted seat's own working directories, added to its workspace.
+            args += ["--add-dir", directory]
         args += list(seat.get("args") or [])
         import json
         payload = json.dumps({"event": "user", "message": {

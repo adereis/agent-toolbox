@@ -354,6 +354,10 @@ class Codex(Harness):
             # commit, and its branch came back empty. Named as a root of its
             # own, the clone's .git is writable and nothing past it is.
             roots.append(f"{place.workspace}/{workspace.REPO}/.git")
+        if seat["tools"] == "write":
+            # A trusted seat's own working directories. Reading needs no root:
+            # Codex's sandbox reads the whole filesystem on every policy.
+            roots += list(seat.get("dirs") or [])
         if roots:
             args += ["-c", "sandbox_workspace_write.writable_roots=" + json.dumps(roots)]
         if seat["tools"] == "none":

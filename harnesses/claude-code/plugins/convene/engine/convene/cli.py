@@ -146,6 +146,15 @@ uncommitted is not on the branch; changes.patch holds all of it.
   convene ask codex/sol --clone --context project "Add tests for parse()."
   convene ask --to 2026-12-09-ask-add-tests-for-parse "Cover the empty input too."
 
+--trusted runs the seat on the host as you, unsandboxed, the way your own
+subagent runs: your harness home and logins, and any file you can open,
+by its path. --dir DIR names a directory it works in (writable with
+--tools write). The receipt says tier none and its gave: line says
+trusted. A trusted agy seat always runs with context full, because
+nothing points agy away from your ~/.gemini.
+
+  convene ask agy/neon --trusted --context full "Critique the renders in ~/tmp/renders."
+
 --to sends the next message to an earlier ask: the seat resumes its own
 native session, so it remembers the conversation. Exit status is 0 when
 the seat answered (and wrote --out, and landed its commits, when those
@@ -202,6 +211,9 @@ def main(argv=None):
                    help="close web search and fetch for every seat that does not name its own")
     p.add_argument("--images", action="store_true",
                    help="open image generation for every seat that does not name its own")
+    p.add_argument("--trusted", action="store_true",
+                   help="run every seat that does not name its own on the host as you, "
+                        "unsandboxed: your home, logins and files (not for a fanout)")
 
     p = sub.add_parser("ask", help="ask one seat a question, or follow up on an earlier ask",
                        description=ASK_HELP,
@@ -226,6 +238,12 @@ def main(argv=None):
     p.add_argument("--file", action="append", default=[], metavar="PATH",
                    help="stage a file, or a directory's files, under materials/ for the "
                         "seat to read (repeatable)")
+    p.add_argument("--trusted", action="store_true",
+                   help="run the seat on the host as you, unsandboxed: your home, logins and "
+                        "files, as your own subagent would; its receipt says tier none, trusted")
+    p.add_argument("--dir", action="append", default=[], metavar="DIR", dest="dirs",
+                   help="with --trusted: a directory the seat works in (writes there with "
+                        "--tools write); repeatable")
     p.add_argument("--out", metavar="PATH", default=None,
                    help="ask the seat to write outbox/NAME and copy it to PATH")
     p.add_argument("--context", default=None, choices=tuple(harnesses.CONTEXTS),
@@ -444,9 +462,9 @@ def _ask(args, project):
             if getattr(args, flag) is not None:
                 raise ValueError(f"--{flag} is fixed when an ask starts; a follow-up keeps it")
         if (args.no_repo or args.clone or args.file or args.no_web or args.images
-                or args.context):
-            raise ValueError("an ask's context, web, images, repository, clone and files are "
-                             "fixed when it starts; a follow-up keeps them")
+                or args.context or args.trusted or args.dirs):
+            raise ValueError("an ask's context, web, images, repository, clone, files, trust "
+                             "and directories are fixed when it starts; a follow-up keeps them")
         message = ask_.read_question(args.words[0], sys.stdin)
         root, n = ask_.follow_up(runs.resolve(args.to, project), message,
                                  out=args.out, timeout=args.timeout)
@@ -467,8 +485,9 @@ def _ask(args, project):
                           web=False if args.no_web else None,
                           images=True if args.images else None,
                           scope="none" if args.no_repo else "clone" if args.clone else None,
-                          effort=args.effort,
-                          files=args.file, out=args.out, name=args.name, timeout=args.timeout)
+                          effort=args.effort, trusted=True if args.trusted else None,
+                          dirs=args.dirs, files=args.file, out=args.out, name=args.name,
+                          timeout=args.timeout)
         n = 1
     data = ask_.result(root, n, out=args.out)
     print(json.dumps(data, indent=2) if args.json else ask_.render(data))
@@ -492,6 +511,8 @@ def dispatch(args):
             overrides["web"] = False
         if args.images:
             overrides["images"] = True
+        if args.trusted:
+            overrides["trusted"] = True
         root, frozen = plan_.prepare(args.plan, project_root=project, name=args.name,
                                      range_spec=args.range_spec, overrides=overrides)
         if args.json:
@@ -505,8 +526,13 @@ def dispatch(args):
                 doors += " images=on" if seat.get("images") else ""
                 print(f"  {seat['id']}: {seat['harness']}/{harnesses.model_text(seat)} "
                       f"effort={seat['effort']} "
-                      f"tools={seat['tools']} isolation={seat['isolation']} "
+                      f"tools={seat['tools']} isolation={seat['isolation']}"
+                      f"{' (trusted)' if seat.get('trusted') else ''} "
                       f"scope={seat['scope']}{doors}")
+                for key in ("tools_relaxed", "context_widened"):
+                    if seat.get(key):
+                        print(f"    {key.split('_')[0]} {seat[key]['used']} for "
+                              f"{seat[key]['requested']}: {seat[key]['why']}")
             per = frozen.get("per_harness")
             print(f"  {frozen['jobs']} seat(s) at once, at most {per} per harness")
             delta = frozen.get("delta") or {}

@@ -33,14 +33,15 @@ VISIBILITY = ("board", "blind", "sealed")
 SCOPES = ("none", "repo", "clone")
 COMPACTION = ("forbid", "allow")
 SEAT_FIELDS = ("harness", "model", "effort", "tools", "visibility", "scope",
-               "compaction", "web", "images", "context")
+               "compaction", "web", "images", "context", "trusted", "dirs")
 # Fields of earlier versions, refused by name with what replaced them.
 RETIRED = {
     "workspace": "`workspace` is now `scope`: \"none\", \"repo\" (was \"repo-ro\") or "
                  "\"clone\" (was \"worktree\")",
     "isolation": "the isolation tier is not a setting: every seat runs under the strongest "
-                 "tier this machine has, and its receipt names it; `convene doctor --live "
-                 "HARNESS` compares a jailed turn with an unjailed one",
+                 "tier this machine has unless it is trusted (trusted = true runs it on the "
+                 "host as you), and its receipt names it; `convene doctor --live HARNESS` "
+                 "compares a jailed turn with an unjailed one",
 }
 # Grants are gone: web and images are switches, and what the others opened
 # comes with the seat's context. A plan still naming one is refused.
@@ -55,6 +56,7 @@ DEFAULTS = {"harness": "claude", "model": None, "effort": "high", "tools": "read
             "isolation": "strongest", "visibility": "board", "scope": "none",
             "compaction": "forbid", "rounds": 1, "jobs": None, "per_harness": 2,
             "post_length": 400, **harnesses.ABILITIES, "context": None,
+            "trusted": False, "dirs": [],
             "claude_args": [], "codex_args": [], "agy_args": [], "env": []}
 # What this version of the engine runs. Later phases lift these; until then
 # a plan asking for more is refused by name rather than run partially.
@@ -174,6 +176,27 @@ def _access(item, defaults, seat):
     return {"args": list(args), "env": env}
 
 
+def _dirs(seat, project_root):
+    """A trusted seat's extra working directories, as absolute host paths.
+
+    A relative entry is taken from the project root. Each must exist,
+    because a seat sent to a missing directory spends its turn on it.
+    """
+    value = seat["dirs"]
+    if not isinstance(value, list) or any(not isinstance(d, str) or not d for d in value):
+        raise ValueError(f"seat {seat['id']!r}: dirs must be a list of directory paths")
+    out = []
+    for raw in value:
+        path = Path(raw).expanduser()
+        path = (path if path.is_absolute() else Path(project_root) / path).resolve()
+        if not path.is_dir():
+            raise ValueError(f"seat {seat['id']!r}: dirs names {raw}, which is not a "
+                             f"directory ({path})")
+        if str(path) not in out:
+            out.append(str(path))
+    return out
+
+
 def _seat(item, defaults, project_root, plan_dir, environ=None):
     if not isinstance(item, dict) or "id" not in item:
         raise ValueError("every seat needs an id")
@@ -194,9 +217,10 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
                          "plus web, and web is now on by default; write tools = \"read\"")
     if seat["tools"] not in TOOL_SETS:
         raise ValueError(f"seat {seat['id']!r}: tools must be one of {', '.join(TOOL_SETS)}")
-    for ability in harnesses.ABILITIES:
+    for ability in (*harnesses.ABILITIES, "trusted"):
         if not isinstance(seat[ability], bool):
             raise ValueError(f"seat {seat['id']!r}: {ability} must be true or false")
+    seat["dirs"] = _dirs(seat, project_root)
     if seat["context"] not in harnesses.CONTEXTS:
         given = "has none" if seat["context"] is None else f"has {seat['context']!r}"
         raise ValueError(f"seat {seat['id']!r} {given}; every seat needs a context, set in "
@@ -256,10 +280,33 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
                          f"{seat['model']} ({resolved.get('catalog')}); set compaction = "
                          "\"allow\" to run without pinning the window")
     try:
-        # Always "strongest"; only `convene doctor --live` asks for another.
-        seat["isolation"] = isolation.resolve(defaults["isolation"], harness)
+        # "strongest" unless the seat is trusted, which runs it on the host
+        # as the operator; only `convene doctor --live` asks for another.
+        seat["isolation"] = isolation.resolve("none" if seat["trusted"]
+                                              else defaults["isolation"], harness)
     except ValueError as exc:
         raise ValueError(f"seat {seat['id']!r}: {exc}") from exc
+    if (seat["trusted"] and seat["context"] != "full" and not harness.home_variable):
+        # A trusted seat runs in the operator's own harness home, and this
+        # harness cannot be pointed at another, so it reads the operator's
+        # instructions and settings whatever the context says. Asked for by
+        # name, the narrower context is refused; inherited from the plan,
+        # it widens and the receipt says so, as an audited tool set does.
+        if "context" in item:
+            raise ValueError(f"seat {seat['id']!r}: a trusted {seat['harness']} seat runs in "
+                             f"your own ~/{harness.home_name}, which nothing can point "
+                             "elsewhere, so it loads your instructions and settings and "
+                             f"context = \"{seat['context']}\" cannot hold; give it "
+                             "context = \"full\", or leave it untrusted")
+        seat["context_widened"] = {
+            "requested": seat["context"], "used": "full",
+            "why": f"a trusted {seat['harness']} seat runs in your own ~/{harness.home_name}, "
+                   "which nothing can point elsewhere"}
+        seat["context"] = "full"
+    if seat["dirs"] and not seat["trusted"]:
+        raise ValueError(f"seat {seat['id']!r}: dirs names directories on this machine for "
+                         "the seat to work in, and only a trusted seat (trusted = true) runs "
+                         "where they are; stage files it only reads as materials instead")
     if seat["context"] == "full" and seat["isolation"] == "private-home":
         from convene.isolation.private_home import FULL_NEEDS_OVERLAY
         raise ValueError(f"seat {seat['id']!r}: {FULL_NEEDS_OVERLAY}")
@@ -376,8 +423,11 @@ def _start_text(plan, seat, common, private):
     if staging.images(m["path"] for m in common + private):
         text += harnesses.get(seat["harness"]).image_text() + "\n\n"
     if seat["scope"] == "repo":
-        text += (f"The repository is at {plan['project_root']}, read-only. Cite files by "
-                 "their path there.\n\n")
+        writable = seat["tools"] == "write" and any(
+            Path(plan["project_root"]) == Path(d) or Path(d) in Path(plan["project_root"]).parents
+            for d in seat.get("dirs") or [])
+        text += (f"The repository is at {plan['project_root']}"
+                 + ("" if writable else ", read-only") + ". Cite files by their path there.\n\n")
     elif seat["scope"] == "clone":
         # Untracked files ship too, so a seat must hear that its build output
         # does: live seats left __pycache__/ behind, and reviewers and judges
@@ -394,6 +444,17 @@ def _start_text(plan, seat, common, private):
                  "ignore are collected too, build output and caches included, so delete "
                  "any you do not mean to submit.\n\n")
         text += _credit_text(plan, seat)
+    if seat.get("trusted"):
+        # A trusted seat runs as the user on their machine; a path the brief
+        # names opens there, and the directories it was given are named so
+        # it works in them rather than copying out of them.
+        text += ("You run on this machine as the user who convened you, not in a sandbox: "
+                 "a file or directory the brief names by its path is there to open.\n\n")
+        if seat.get("dirs"):
+            what = ("read, edit and create files in"
+                    if seat["tools"] == "write" else "read")
+            text += (f"These directories are yours to {what} for this work:\n\n"
+                     + "".join(f"- {d}\n" for d in seat["dirs"]) + "\n")
     if plan.get("instrument") and seat["visibility"] != "sealed" and seat["id"] != synthesizer:
         # The judge and the synthesizer are told what to produce by their own
         # phase's instruction; the others' instrument would ask them to do
@@ -609,6 +670,15 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
     if judge and judge not in {s["id"] for s in seats}:
         raise ValueError(f"judgment.by names no seat: {judge!r}")
     if kind == "fanout":
+        for seat in seats:
+            if seat["trusted"]:
+                # On the host every attempt's clone, and the key once sealed,
+                # sits in the operator's cache, readable by any seat there;
+                # only the jail keeps the attempts apart and the judge blind.
+                raise ValueError(f"seat {seat['id']!r}: a fanout's attempts must not see each "
+                                 "other and its judge must not see who made which, and a "
+                                 "trusted seat runs on the host where all of it is readable; "
+                                 "leave the fanout's seats untrusted, or use kind = \"room\"")
         # The plan-level check above cannot see a seat's own override, and one
         # attempt seat on the board would leave its round unsealed, or lettered
         # beside seats never told they were read blind. The judge and the

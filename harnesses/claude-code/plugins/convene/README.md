@@ -101,8 +101,10 @@ The seat is `HARNESS` or `HARNESS/FAMILY`: `codex/sol`, `codex/terra`,
 `claude/opus`, `agy/neon`, `agy/carbon`. Its persona defaults to `consultant`,
 which answers plainly and says when it thinks the question is wrong.
 `--persona`, `--tools none|read|write`, `--file PATH`, `--out PATH`,
-`--no-web`, `--images` and `--effort` set the seat for the
-conversation. `--file` stages input files under `materials/` (so an ask can
+`--no-web`, `--images`, `--trusted`, `--dir DIR` and `--effort` set the
+seat for the conversation. `--trusted` runs it on the host as you,
+unsandboxed, with your logins and files, and `--dir` names a directory it
+works in (see "Trusted seats"). `--file` stages input files under `materials/` (so an ask can
 inspect or edit images outside the checkout; the seat sees each as
 `materials/NAME`, a directory stages every file under it as
 `materials/DIR/...`, an image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`)
@@ -439,10 +441,45 @@ isolation tier hides it from the seat's hands:
 
 The tier is not a setting. Every seat takes the strongest tier the machine
 offers for its harness, resolved at prepare time, frozen into the plan and
-stamped on every receipt. A run never claims more than it enforced. An agy
-seat that falls back to `none` reads the operator's own `~/.gemini`, so it
-takes only `context = "full"`; a blind or project agy seat there is refused
-with the package to install.
+stamped on every receipt, unless it is trusted (below), which chooses
+`none` on purpose. A run never claims more than it enforced. An untrusted
+agy seat that falls back to `none` reads the operator's own `~/.gemini`,
+so it takes only `context = "full"`; a blind or project agy seat there is
+refused with the package to install.
+
+### Trusted seats
+
+`trusted = true` runs a seat on the host as you, the way your own subagent
+runs. Set it on a seat, on the plan, or in your config file to make it your
+default; `convene ask --trusted` and `convene prepare --trusted` set it for
+one run. The seat runs under the `none` tier, in your own harness home with
+your own logins (agy's keyring sign-in included, over your session bus),
+and every file you can open is reachable by its path. Use it when a task
+needs your world rather than independence from it: a design review over
+files spread across your machine, or a helper that writes into a real
+directory. The receipt says tier `none` and records the choice on its
+`gave:` line as `trusted`, not as a warning. The seat's environment is
+still the allow-list plus the `env` names you pass, so your shell's
+variables, tokens among them, stay out unless named.
+
+A trusted seat keeps its context where its harness allows it. Claude and
+Codex seats under `blind` still load none of your instructions or
+settings. Nothing points agy away from `~/.gemini`, so a trusted agy seat
+runs with `context = "full"`. A narrower context inherited from the plan
+widens, and the receipt says so; one named on the seat itself is refused.
+
+`dirs = ["/path", ...]` (`ask --dir`) names directories a trusted seat
+works in. Its assignment lists them. Claude and agy get each as
+`--add-dir`, and under `tools = "write"` Codex gets them as writable
+roots, so the seat edits there in place. A directory must exist, and only
+a trusted seat takes `dirs`. Under `scope = "repo"` the repository stays
+read-only by instruction alone, unless it lies under one of the seat's
+`dirs` and the seat has write tools.
+
+A fanout refuses trusted seats, because its attempts must not see each
+other and its judge must not see who made which, and only the jail
+enforces either. The check for host paths in a brief applies to jailed
+seats only, so a trusted seat may be sent to any path.
 
 When a seat fails in convene but its CLI works by hand,
 `convene doctor --live HARNESS` plays one tiny turn under the strongest
@@ -521,6 +558,8 @@ The abilities and the escape hatches:
 | plan, seat, config file | `claude_args = [...]`, `codex_args = [...]`, `agy_args = [...]` (a seat may write `args`) | raw arguments appended to that harness's command line, for anything without a name, such as `--mcp-config path` or `-c mcp_servers.x.command=...` under `context = "full"` |
 | plan, seat, config file | `env = ["NAME", ...]` | operator environment variables passed through by name, on every tier |
 | plan, seat, config file, `prepare --tools` | `tools = "write"` | a wider tool set |
+| plan, seat, config file, `prepare --trusted`, `ask --trusted` | `trusted = true` | run on the host as you, under tier `none` (see "Trusted seats") |
+| plan, seat, `ask --dir` | `dirs = ["/path", ...]` | directories a trusted seat works in, writable with `tools = "write"` |
 
 A seat that uses something it was not given (an MCP call below `full`, a
 web fetch after `web = false`) keeps its answer, and the receipt warns
@@ -533,7 +572,7 @@ Defaults that should apply to every plan go in a config file:
 `$XDG_CONFIG_HOME/agent-toolbox/convene.toml` for the user (default
 `~/.config`), `<project>/.convene/config.toml` for a project. Both accept the
 seat-default keys (`harness`, `model`, `effort`, `tools`,
-`visibility`, `scope`, `compaction`, `web`, `images`, `persona`,
+`visibility`, `scope`, `compaction`, `web`, `images`, `trusted`, `persona`,
 `claude_args`, `codex_args`, `agy_args`, `env`, `jobs`) and nothing else.
 `context` is refused there, because it is the caller's choice for each
 run. The project file wins over

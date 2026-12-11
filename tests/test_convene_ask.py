@@ -170,7 +170,8 @@ class AskTests(unittest.TestCase):
         self.assertIn("a follow-up keeps it", text)
         code, text = self.cli("ask", "--to", "q2", "--context", "full", "Third?")
         self.assertEqual(code, 1)
-        self.assertIn("context, web, images, repository, clone and files are fixed", text)
+        self.assertIn("context, web, images, repository, clone, files, trust and directories "
+                      "are fixed", text)
 
     def test_a_new_ask_names_its_context_and_the_receipt_shows_it(self):
         code, text = self.cli("ask", "codex/sol", "--context", "project", "Is add() right?",
@@ -258,7 +259,8 @@ class AskTests(unittest.TestCase):
                               "--name", "q-agy")
         self.assertEqual(code, 0, text)
         self.assertIn("agy/gemini-4-hydrogen-low (from hydrogen)", text)
-        self.assertIn("gave: tools write for read (agy enforces no narrower tool set", text)
+        self.assertIn("gave: session bus for org.freedesktop.secrets; tools write for read "
+                      "(agy enforces no narrower tool set", text)
         code, text = self.cli("ask", "agy/hydrogen", "--context", "full", "--tools", "none", "Is add() right?",
                               "--name", "q-agy-none")
         self.assertEqual(code, 1)
@@ -281,7 +283,7 @@ class AskTests(unittest.TestCase):
         self.assertTrue(out1.is_file())
         self.assertTrue(out1.read_bytes().startswith(b"\x89PNG"))
         self.assertIn(f"saved: {out1.resolve()}", text)
-        self.assertIn("\ngave: images\n", text)
+        self.assertIn("\ngave: images; session bus for org.freedesktop.secrets\n", text)
         root = self.only_run()
         self.assertIn("materials/input.png", self.prompt(root, "agy", 1))
         digest_md = (root / "board/rounds/r001/digest.md").read_text(encoding="utf-8")

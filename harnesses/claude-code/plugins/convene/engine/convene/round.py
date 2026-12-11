@@ -330,7 +330,9 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     if launched.attestation.get("advisory"):
         warnings.append("isolation is advisory (private-home): the seat could open any absolute "
                         "path, so its scope rested on it not looking")
-    if launched.attestation.get("tier") == "none":
+    if launched.attestation.get("tier") == "none" and not seat.get("trusted"):
+        # A trusted seat ran here because the caller said so, which `access`
+        # records; anywhere else no isolation is news about the answer.
         warnings.append("no isolation: the seat ran in the operator's own harness home")
     if seat["visibility"] == "sealed" and not launched.attestation.get("enforced"):
         # Only the jail keeps the run directory out of reach; anywhere else
@@ -347,6 +349,10 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         ("web", "closed" if seat.get("web") is False else None),
         ("images", seat.get("images") or None),
         ("args", seat.get("args")), ("env", seat.get("env")),
+        ("trusted", "ran on the host as you: your home, logins and files"
+         if seat.get("trusted") else None),
+        ("dirs", seat.get("dirs")),
+        ("context_widened", seat.get("context_widened")),
         ("session_bus", bus["names"] if bus else None),
         ("mcp_servers", checked.get("mcp_servers")),
         ("tools_widened", seat.get("tools_relaxed"))) if value}
@@ -734,6 +740,7 @@ def status(root, *, reveal=False):
             "model_requested": seat.get("model_requested"),
             "effort": seat["effort"], "tools": seat["tools"], "isolation": seat["isolation"],
             "scope": seat["scope"], "context": seat["context"],
+            "trusted": bool(seat.get("trusted")),
             "status": state.get("status"),
             "session_id": state.get("session_id"), "receipts": receipts,
             "attempts": state.get("attempts", []), "acting_rounds": acting,
@@ -895,7 +902,8 @@ def render_status(data):
         lines.append(_seat_line(name, seat))
         lines.append(f"    {seat['harness']}/{harnesses.model_text(seat)} effort={seat['effort']} "
                      f"context={seat['context']} tools={seat['tools']} "
-                     f"isolation={seat['isolation']} scope={seat['scope']}")
+                     f"isolation={seat['isolation']}{' (trusted)' if seat.get('trusted') else ''} "
+                     f"scope={seat['scope']}")
         for n, got in sorted(seat["receipts"].items()):
             lines.append(_turn_line(n, got))
             if got.get("error"):
@@ -922,6 +930,13 @@ def access_text(access):
     if access.get("mcp_servers"):
         parts.append("MCP servers " + ", ".join(f"{name} ({count} tools)" for name, count
                                                 in sorted(access["mcp_servers"].items())))
+    if access.get("trusted"):
+        parts.append("trusted, " + access["trusted"])
+    if access.get("dirs"):
+        parts.append("dirs " + ", ".join(access["dirs"]))
+    if access.get("context_widened"):
+        widened = access["context_widened"]
+        parts.append(f"context {widened['used']} for {widened['requested']} ({widened['why']})")
     if access.get("session_bus"):
         parts.append("session bus for " + ", ".join(access["session_bus"]))
     if access.get("tools_widened"):

@@ -123,7 +123,20 @@ prepare time and frozen (only `convene doctor --live` asks for another,
 through `freeze(tier=...)`), and tests narrow the tiers a machine
 "has" with `Sandbox.tier`. A run never claims more than it enforced, so
 a harness with no relocatable home (agy) that falls back to `none` takes
-only `context = "full"`. A run's records live under `$XDG_STATE_HOME/agent-toolbox/convene`
+only `context = "full"`.
+
+The one choice is trust. `trusted = true` on a seat, the plan or the
+user's config runs the seat under `none` on purpose, as the operator's
+own subagent runs. Its receipt records that as an `access` fact
+(`gave: trusted`), never the `no isolation` warning, which stays for a
+seat that landed on `none` without asking. A trusted agy seat widens an
+inherited context to `full` and records the widening; one that names a
+narrower context is refused. `dirs` gives a trusted seat real
+directories to work in, through each harness's own flag. A fanout
+refuses trusted seats, because only the jail keeps attempts apart and
+the judge blind. On `none`, a harness that declares `bus_names` gets the
+operator's own session bus, recorded as unfiltered; J3 governs the jail
+alone. A run's records live under `$XDG_STATE_HOME/agent-toolbox/convene`
 and are what a backup should keep. Its environment, the seats' workspaces,
 clones and private homes, lives under `$XDG_CACHE_HOME/agent-toolbox/convene`
 at the path the frozen plan names, below a `CACHEDIR.TAG` so backups can

@@ -88,7 +88,7 @@ def title_of(question):
 
 def start(question, seat_spec, *, context, project=None, persona=None, tools=None,
           web=None, images=None, scope=None, effort=None, files=(), out=None, name=None,
-          timeout=None, environ=None, tier="strongest"):
+          timeout=None, environ=None, tier="strongest", trusted=None, dirs=()):
     """Prepare an ask and play its first round; returns the run directory.
 
     ``tier`` is for `convene doctor --live` alone; every ask runs under
@@ -110,8 +110,10 @@ def start(question, seat_spec, *, context, project=None, persona=None, tools=Non
         supplied["tools"] = "write"
     if files:
         supplied["materials"] = _stage_files(files)
+    if dirs:
+        supplied["dirs"] = [str(Path(d).expanduser().resolve()) for d in dirs]
     for key, value in (("effort", effort), ("scope", scope), ("web", web),
-                       ("images", images)):
+                       ("images", images), ("trusted", trusted)):
         if value is not None:
             supplied[key] = value
     project_root = runs.project_root(project)

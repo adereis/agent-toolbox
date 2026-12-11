@@ -173,7 +173,9 @@ name it beside the seat's findings when it matters to them.
   absolute path; the tier was `private-home`.
 - `judging is advisory`: the judge ran outside the jail, where nothing
   kept it from the run directory and the key in it.
-- `no isolation`: the seat ran in the operator's own harness home.
+- `no isolation`: an untrusted seat ran in the operator's own harness
+  home. A trusted seat's `none` tier is the plan's choice and appears on
+  its `gave:` line instead.
 - `used MCP tools it was not given`, `searched or fetched from the web
   after web was closed`, `generated images without …`, `used tools under
   tools = "none"`: the seat used something the plan left closed. Its
@@ -217,7 +219,18 @@ caller knows what the run is for. A config file cannot set one.
   instructions, memory, skills, MCP servers and hooks. Choose it to
   offload work to a helper that should work as your own subagent would,
   or for a seat that must call one of the operator's MCP servers. It
-  needs the enforced tier, and a judge may never take it.
+  needs the enforced tier or a trusted seat, and a judge may never take
+  it.
+
+A seat is jailed unless the plan makes it trusted. `trusted = true` (or
+`prepare --trusted`) runs it on the host as the user: their own harness
+home and logins, every file reachable by its path, and `dirs` naming
+directories it may work in. Propose it when the user wants the models to
+work like their own subagents, or the work needs files spread across the
+machine or a real directory to write in. Keep the jail for a review that
+must stay independent; a fanout refuses trusted seats. A trusted agy
+seat always runs with `context = "full"`, because nothing points agy
+away from the user's `~/.gemini`, and its receipt says so.
 
 Say each seat's context in the plan you propose. If the user's request
 implies one (an "unbiased" review, a task "done the way I would"), take

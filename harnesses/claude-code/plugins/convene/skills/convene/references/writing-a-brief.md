@@ -42,8 +42,10 @@ its scope is `repo`), its own clone (`clone`) and its
 its absolute or `~/` path and is named in the brief as `materials/NAME`;
 a folder of screenshots is one entry, named as `materials/FOLDER/...`. `prepare` refuses a brief
 naming a host path a jailed seat cannot see, and `run` refuses such a
-chair note, before any model is called. In a clone, name repository
-files by their path relative to the repository root.
+chair note, before any model is called. A trusted seat runs on the
+host and opens any path the brief names, so its brief may point at files
+where they are. In a clone, name repository files by their path relative
+to the repository root.
 
 **Keep it short.** Everything the seat needs is in the materials. A
 brief longer than a screen is usually a review in disguise.

@@ -225,6 +225,9 @@ class Claude(Harness):
             # The seat starts in the repository; its own directory (materials,
             # outbox, board) is a second working directory beside it.
             args += ["--add-dir", place.workspace]
+        for directory in seat.get("dirs") or []:
+            # A trusted seat's own working directories, beside its workspace.
+            args += ["--add-dir", directory]
         args += list(seat.get("args") or [])
         # Every launch names the model: a resume without it runs the CLI's
         # default, and a resume with the family alone runs the newest one.

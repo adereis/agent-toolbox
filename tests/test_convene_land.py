@@ -211,7 +211,7 @@ class LandTests(unittest.TestCase):
         self.assertIn("needs a git repository to clone", text)
         code, text = self.cli("ask", "--to", "nothing", "--clone", "More.")
         self.assertEqual(code, 1, text)
-        self.assertIn("repository, clone and files are fixed", text)
+        self.assertIn("repository, clone, files, trust and directories are fixed", text)
         self.assertEqual(runs.listing(self.box.project), [])
 
     def test_a_room_lands_its_clone_seat_after_each_round(self):

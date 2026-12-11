@@ -84,7 +84,8 @@ def unseen(text, seat, project_root, materials):
             kind = "directory" if path.is_dir() else "file"
             lines.append(f"{raw}: this {kind} is outside what the seat can see; stage the "
                          "file(s) it needs with --file PATH (convene ask) or a `materials` "
-                         "entry (a plan), and name them as materials/NAME")
+                         "entry (a plan), and name them as materials/NAME, or run the seat "
+                         "trusted (--trusted, trusted = true) so it opens host paths as you")
     return lines
 
 

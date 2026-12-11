@@ -44,10 +44,17 @@ panel does not need. Every seat can search and fetch from the web unless
 brief and the repository alone, and expect the board to mark that seat
 `[no web]`. `images = true` opens image generation on agy and Codex.
 
-**Isolation.** Not a choice: every seat runs under the strongest tier
-the machine has (`enforced` on Linux with bubblewrap, else
-`private-home`), and its receipt names it. When a seat fails in the jail
-but its CLI works by hand, run `convene doctor --live HARNESS`.
+**Isolation.** Every seat runs under the strongest tier the machine has
+(`enforced` on Linux with bubblewrap, else `private-home`), and its
+receipt names it, unless it is trusted. `trusted = true` runs a seat on
+the host as the user, under tier `none`: their own home, logins and
+files, as their own subagent would. Choose it when the work needs the
+user's world more than an independent view of it, such as files spread
+across the machine or a real directory to write in (`dirs`). Keep seats
+jailed when independence or containment is the point: a review whose
+verdict must not lean on the caller's setup, and every fanout, which
+refuses trusted seats. When a jailed seat fails but its CLI works by
+hand, run `convene doctor --live HARNESS`.
 
 **Cost.** Up to two seats of one harness run at once (`per_harness`),
 and harnesses run side by side. When the brief is new, set `jobs = 1`

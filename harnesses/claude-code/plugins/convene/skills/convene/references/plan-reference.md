@@ -15,8 +15,10 @@ annotated template is `templates/panel.toml`.
 | `harness` | `claude` | seat default: `claude`, `codex` or `agy` |
 | `model` | the harness's own | seat default; a family (`opus`, `terra`, `neon`) resolves at prepare to the newest version its harness's catalog lists and is frozen there, and a version (`opus-5.5`, `gpt-5.6-terra`, `gemini-4-carbon`) pins; unset means each harness's default family (`opus`, `terra`, `neon`); verified against the served model |
 | `effort` | `high` | seat default; harness-specific values |
-| `context` | required | what the seat knows besides the brief: `blind` (the brief and materials only), `project` (adds the repository's instruction files; needs `scope = "repo"` or `"clone"`), `full` (adds the operator's settings, global instructions, memory, skills, MCP servers and hooks; needs the enforced tier, never the judge). Set at the plan's top or per seat, or with `prepare --context`; a config file may not set it |
+| `context` | required | what the seat knows besides the brief: `blind` (the brief and materials only), `project` (adds the repository's instruction files; needs `scope = "repo"` or `"clone"`), `full` (adds the operator's settings, global instructions, memory, skills, MCP servers and hooks; needs the enforced tier or a trusted seat, never the judge). Set at the plan's top or per seat, or with `prepare --context`; a config file may not set it |
 | `tools` | `read` | seat default: `none`, `read`, `write` |
+| `trusted` | `false` | seat default: `true` runs the seat on the host as the operator, under tier `none` (own harness home, logins and files) instead of the strongest tier; a config file may set it; refused in a fanout; a trusted agy seat takes `context = "full"`, widened from an inherited context and refused when the seat names a narrower one (`prepare --trusted`) |
+| `dirs` | `[]` | trusted seats only: directories, absolute or relative to the project, that the seat works in; named in its assignment, `--add-dir` for Claude and agy, writable roots for Codex under `tools = "write"`; each must exist |
 | `web` | `true` | seat default: web search and fetch; `false` closes them (`prepare --no-web`); a seat with `tools = "none"` has none |
 | `images` | `false` | seat default: image generation (agy, codex; Claude has none unless an MCP server of the operator's makes images under `context = "full"`) (`prepare --images`) |
 | `visibility` | `board` | seat default: `board` or `blind` (never reads the board, so its position stays independent; read attributed except in a fanout); matters from round 2 |
@@ -47,7 +49,8 @@ above except `context`, and nothing else. `prepare --context C`,
 run. A plan, seat or config file naming `grants` is refused with the new
 spelling, and so is one naming `workspace` (now `scope`) or `isolation`
 (no longer a setting: every seat takes the strongest tier the machine
-has).
+has unless `trusted = true`). `prepare --trusted` makes every seat that
+does not name its own trusted.
 
 Material paths are relative to the project root unless
 `relative_to = "plan"`; an absolute or `~/` path names a file anywhere
