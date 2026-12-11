@@ -62,6 +62,15 @@ one path are refused; give one an `as`. Instruction files (`AGENTS.md`,
 `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.codex/`, `.gemini/`) are refused
 as materials. A `label` is what the seats are told about the file.
 
+An image material (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) is marked
+`image` in the seat's list of materials, and the seat is told to open
+and look at every one. A Codex seat also gets them attached to its first
+message (`codex exec --image`), so it sees them without a tool (Codex
+splits that argument at commas, so prepare refuses a Codex seat whose
+image path holds one; rename it or give it `as`); a Claude
+seat opens them with Read and an agy seat with `view_file`. A folder of
+screenshots is therefore reviewed as pictures, not as file names.
+
 ## Run directory
 
 ```

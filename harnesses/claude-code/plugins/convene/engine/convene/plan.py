@@ -373,6 +373,8 @@ def _start_text(plan, seat, common, private):
     reads = staging.listing(common + private)
     if reads:
         text += "# Materials\n\nThe files under materials/ in your working directory:\n\n" + reads + "\n\n"
+    if staging.images(m["path"] for m in common + private):
+        text += harnesses.get(seat["harness"]).image_text() + "\n\n"
     if seat["scope"] == "repo":
         text += (f"The repository is at {plan['project_root']}, read-only. Cite files by "
                  "their path there.\n\n")
@@ -599,6 +601,8 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
     _check_repo_ro(seats, project_root)
     for seat in seats:
         staging.check_unique(common + seat["_private"])
+        harnesses.get(seat["harness"]).check_materials(
+            seat, [m["path"] for m in common + seat["_private"]])
     hostpaths.refuse(asked, seats, project_root, lambda seat: common + seat["_private"], "brief")
     if synthesizer and synthesizer not in {s["id"] for s in seats}:
         raise ValueError(f"synthesis.by names no seat: {synthesizer!r}")

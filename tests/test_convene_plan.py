@@ -291,8 +291,8 @@ class PlanTests(unittest.TestCase):
         self.assertFalse((work / "m/.DS_Store").exists())
         self.assertFalse((work / "m/.cache").exists())
         start = (work.parent / "START.md").read_text()
-        self.assertIn("- the screenshots, a.jpg (materials/m/a.jpg)", start)
-        self.assertIn("- the screenshots, mobile/b.png (materials/m/mobile/b.png)", start)
+        self.assertIn("- the screenshots, a.jpg (materials/m/a.jpg, image)", start)
+        self.assertIn("- the screenshots, mobile/b.png (materials/m/mobile/b.png, image)", start)
 
     def test_an_absolute_or_home_relative_material_lands_under_its_name(self):
         """Host files outside the project are a normal input, as a scratchpad's are."""

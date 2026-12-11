@@ -193,6 +193,11 @@ class Claude(Harness):
     def unstage_credentials(self, home):
         return None
 
+    def image_text(self):
+        return ("The files marked image above are pictures. Open each one with your Read tool, "
+                "which shows it to you, and look at every one before you answer; a file name "
+                "is not a description of what it shows.")
+
     def tool_list(self, seat):
         tools = TOOL_SETS[seat["tools"]]
         if may_search(seat):

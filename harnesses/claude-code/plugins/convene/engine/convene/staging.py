@@ -23,6 +23,21 @@ from convene.storage import relative
 
 FORBIDDEN_PARTS = {"AGENTS.md", "CLAUDE.md", "CODEX.md", "GEMINI.md", ".claude", ".codex",
                    ".convene", ".gemini"}
+# Files a seat looks at rather than reads as text. Told only that a
+# screenshot was among its materials, a live Codex seat read the notes
+# with `cat` and reviewed the layouts without opening one, so every seat
+# is told which files are images, and each harness says how it sees them
+# (`Harness.image_text`); Codex gets them attached as well.
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+
+def is_image(path):
+    return PurePosixPath(str(path)).suffix.lower() in IMAGE_SUFFIXES
+
+
+def images(paths):
+    """The staged paths among ``paths`` that are images, in order."""
+    return [p for p in paths if is_image(p)]
 
 
 def _staged_name(value):
@@ -143,9 +158,15 @@ def stage(staged, directory):
 
 
 def listing(staged):
-    """The materials as a seat is told about them: label first, path second."""
+    """The materials as a seat is told about them: label first, path second.
+
+    An image is marked as one, so the seat knows to look at it.
+    """
     lines = []
     for item in staged:
-        shown = f"materials/{item['path']}"
-        lines.append(f"- {item['label']} ({shown})" if item.get("label") else f"- {shown}")
+        shown, image = f"materials/{item['path']}", is_image(item["path"])
+        if item.get("label"):
+            lines.append(f"- {item['label']} ({shown}{', image' if image else ''})")
+        else:
+            lines.append(f"- {shown}{' (image)' if image else ''}")
     return "\n".join(lines)

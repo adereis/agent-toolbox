@@ -81,6 +81,62 @@ class AskTests(unittest.TestCase):
         self.assertIn("materials/shots/home.png", start)
         self.assertIn("materials/shots/mobile/home.png", start)
 
+    def test_image_materials_are_marked_and_attached_to_a_codex_seat(self):
+        """A seat told only a screenshot's name reviewed the name."""
+        shots = self.box.root / "shots"
+        shots.mkdir()
+        for name in ("home.png", "menu.JPG", "notes.md"):
+            (shots / name).write_bytes(b"x")
+        code, text = self.cli("ask", "codex", "--file", str(shots), "Review the layouts.",
+                              "--name", "q-images")
+        self.assertEqual(code, 0, text)
+        root = self.only_run()
+        start = self.prompt(root, "codex", 1)
+        self.assertIn("- materials/shots/home.png (image)\n", start)
+        self.assertIn("- materials/shots/menu.JPG (image)\n", start)
+        self.assertIn("- materials/shots/notes.md\n", start)
+        self.assertIn("attached to your first message", start)
+        work = read(root / "plan.json")["environment"] + "/work/codex"
+        argv = self.box.calls("codex", "codex")[0]["argv"]
+        self.assertEqual([a for a in argv if a.startswith("--image")],
+                         [f"--image={work}/materials/shots/home.png",
+                          f"--image={work}/materials/shots/menu.JPG"])
+        self.assertLess(argv.index(f"--image={work}/materials/shots/home.png"),
+                        argv.index("--json"))
+        self.assertEqual(self.cli("ask", "--to", "q-images", "And the footer?")[0], 0)
+        resumed = self.box.calls("codex", "codex")[1]["argv"]
+        self.assertFalse([a for a in resumed if a.startswith("--image")],
+                         "a resumed session already holds its images")
+
+    def test_an_image_codex_would_split_at_a_comma_is_refused(self):
+        sample = self.box.root / "before,after.png"
+        sample.write_bytes(b"x")
+        code, text = self.cli("ask", "codex", "--file", str(sample), "Compare.", "--name", "q-comma")
+        self.assertEqual(code, 1)
+        self.assertIn("splits an image path at a comma", text)
+        self.assertEqual(self.box.calls("q-comma", "codex"), [])
+        self.assertEqual(self.cli("ask", "claude", "--file", str(sample), "Compare.",
+                                  "--name", "q-comma-claude")[0], 0, "only Codex splits")
+
+    def test_claude_and_agy_seats_are_told_which_tool_shows_an_image(self):
+        sample = self.box.root / "layout.webp"
+        sample.write_bytes(b"x")
+        self.assertEqual(self.cli("ask", "claude", "--file", str(sample), "Look.",
+                                  "--name", "q-claude-image")[0], 0)
+        start = self.prompt(self.only_run(), "claude", 1)
+        self.assertIn("- materials/layout.webp (image)", start)
+        self.assertIn("Open each one with your Read tool", start)
+        from convene import harnesses
+        self.assertIn("view_file", harnesses.get("agy").image_text())
+        plain = self.box.root / "notes.md"
+        plain.write_text("x\n")
+        self.assertEqual(self.cli("ask", "claude", "--file", str(plain), "Read.",
+                                  "--name", "q-no-image", "--no-repo")[0], 0)
+        from convene import runs
+        root = runs.resolve("q-no-image", self.box.project)
+        self.assertNotIn("(image)", self.prompt(root, "claude", 1))
+        self.assertNotIn("pictures", self.prompt(root, "claude", 1))
+
     def test_a_follow_up_resumes_the_same_session_with_the_message_alone(self):
         self.assertEqual(self.cli("ask", "codex", "First question?", "--name", "q2")[0], 0)
         root = self.only_run()

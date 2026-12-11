@@ -119,7 +119,8 @@ Options go before or after the seat:
 - `--file PATH` (repeatable) stages a file (such as an image or note
   outside the checkout) under `materials/` for the seat to read; a
   directory stages every file under it, hidden ones skipped, as
-  `materials/DIR/...`.
+  `materials/DIR/...`. Images among them are marked as images and the
+  seat is told to look at each; Codex gets them attached.
 - `--out PATH` asks the seat to write `outbox/<filename>`, archives it on
   the board, and copies it to `PATH` once the turn completes.
 - `--no-web` closes web search and fetch, which are on by default. Close

@@ -270,6 +270,22 @@ class Harness:
         """
         return served.split("[", 1)[0]
 
+    def image_text(self):
+        """How a seat with image materials is told to look at them.
+
+        A seat told only a file's name reviews the name: every harness
+        says which tool shows it the picture, or that it is attached.
+        """
+        return ("The files marked image above are pictures. Open each one with your file-reading "
+                "tool, which shows it to you, and look at every one before you answer; a file "
+                "name is not a description of what it shows.")
+
+    def check_materials(self, seat, paths):
+        """Refuse at prepare a staged path this harness cannot be handed.
+
+        ``paths`` are the seat's materials as they land under `materials/`.
+        """
+
     def preflight(self, seat, argv, launched, home):
         """Receipt fields read before the turn, or a RuntimeError refusing it.
 

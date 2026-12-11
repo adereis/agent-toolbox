@@ -105,7 +105,9 @@ which answers plainly and says when it thinks the question is wrong.
 conversation. `--file` stages input files under `materials/` (so an ask can
 inspect or edit images outside the checkout; the seat sees each as
 `materials/NAME`, a directory stages every file under it as
-`materials/DIR/...`, and a question naming a host path the jailed seat
+`materials/DIR/...`, an image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`)
+is marked as one and the seat is told how to look at it, a Codex seat
+getting it attached to its first message, and a question naming a host path the jailed seat
 cannot see is refused before any model is called), and `--out PATH` collects a
 file written to `outbox/<name>` and copies it to `PATH`, including binary
 images (exiting 1 if the seat answered without writing it). A long question

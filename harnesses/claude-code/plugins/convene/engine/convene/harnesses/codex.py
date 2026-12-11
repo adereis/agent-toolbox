@@ -11,7 +11,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from convene import quota, workspace
+from convene import quota, staging, workspace
 from convene.harnesses import (NETWORK_COMMAND, Capabilities, Harness, closed_tools_used,
                                families, guard_text, is_family, may_search, opened,
                                newest_in_family)
@@ -295,6 +295,23 @@ class Codex(Harness):
         if target.exists():
             target.unlink()
 
+    def image_text(self):
+        return ("The files marked image above are pictures, and they are attached to your first "
+                "message as well, so you can see them there. Look at every one before you "
+                "answer; a file name is not a description of what it shows.")
+
+    def check_materials(self, seat, paths):
+        # `--image` splits its value on commas and silently drops a path that
+        # does not exist (Codex 0.177), so an image named `a,b.png` would
+        # reach the seat as nothing while its assignment says it is attached.
+        split = [p for p in staging.images(paths) if "," in p]
+        if split:
+            raise ValueError(f"seat {seat['id']!r}: Codex takes images attached to its first "
+                             "message, and splits an image path at a comma, so "
+                             f"{', '.join('materials/' + p for p in split)} would not reach it; "
+                             "rename the file, or give its material `as = \"NAME\"` without "
+                             "a comma")
+
     def sandbox(self, tools):
         return "workspace-write" if tools == "write" else "read-only"
 
@@ -348,6 +365,12 @@ class Codex(Harness):
             args += ["-c", f"model_context_window={window}",
                      "-c", f"model_auto_compact_token_limit={window}",
                      "-c", 'model_auto_compact_token_limit_scope="body_after_prefix"']
+        if mode == "start":
+            # Attached to the first message, where the model sees them without
+            # a tool; a resumed session already holds them. The path is the
+            # one the seat sees, inside the jail or out.
+            args += [f"--image={place.workspace}/materials/{path}"
+                     for path in staging.images(seat.get("reads") or [])]
         args += list(seat.get("args") or [])
         return args + ["--json", "-"], prompt.encode("utf-8")
 

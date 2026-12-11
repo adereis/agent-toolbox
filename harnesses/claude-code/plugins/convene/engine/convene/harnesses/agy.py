@@ -73,6 +73,11 @@ class Antigravity(Harness):
         # is the compaction threshold, at the model's whole window.
         return {"AGY_CLI_AUTO_COMPACT_OVERRIDE": "100%"}
 
+    def image_text(self):
+        return ("The files marked image above are pictures. Open each one with your view_file "
+                "tool, which shows it to you, and look at every one before you answer; a file "
+                "name is not a description of what it shows.")
+
     def credited_model(self, served):
         # A slug carries the turn's effort (`gemini-4-neon-medium`), which is
         # a setting of the turn, not part of the model's API id.
