@@ -34,9 +34,30 @@ class Probe:
     patterns: tuple = ()    # regular expressions the output must match
 
 
+_SPINNER = re.compile(r"^[⠀-⣿]")   # a braille spinner frame, as agy draws
+_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+# What a CLI prints when it stops for a login before reading its flags.
+_LOGIN = ("authentication required", "sign in", "log in", "not logged in", "/login")
+
+
+def first_line(out, width=160):
+    """The first line a CLI printed that says something: progress spinner
+    frames and terminal escapes are skipped, and a line ends at `\\r` too."""
+    for line in re.split(r"[\r\n]+", _ESCAPE.sub("", out or "")):
+        line = line.strip()
+        if line and not _SPINNER.match(line):
+            return line[:width]
+    return ""
+
+
 def run_probe(name, probe):
     """``(ok, detail)``. Output is matched, never the exit status: claude
-    prints `Invalid setting source: bogus` and still exits 0."""
+    prints `Invalid setting source: bogus` and still exits 0.
+
+    A CLI that wants a login can stop before it reads the flag (agy does,
+    because it refreshes its token first), so a probe that fails on a login
+    request says the flag went untested, not that it died.
+    """
     argv = [name, *probe.args]
     if probe.offline and sys.platform.startswith("linux") and shutil.which(bwrap.BWRAP):
         argv = bwrap.offline_jail() + argv
@@ -47,14 +68,22 @@ def run_probe(name, probe):
         return False, f"probe did not run ({exc})"
     out = (result.stdout or "") + (result.stderr or "")
     low = out.lower()
+    said = first_line(out)
+    login = any(phrase in said.lower() for phrase in _LOGIN)
     if probe.expect == "ok":
         if result.returncode != 0:
             return False, f"rejected (exit {result.returncode}): {out.strip()[:120]}"
     elif not any(w in low for w in ("error", "invalid", "unknown", "not recognized", "not found")):
-        return False, "accepted a deliberately invalid value; the key is dead and the flag is now a silent no-op"
+        if login:
+            return False, f"untested: {name} asked for a login before reading the flag ({said})"
+        return False, ("accepted a deliberately invalid value; the key is dead and the flag is "
+                       "now a silent no-op" + (f"; it printed: {said}" if said else ""))
     missing = [n for n in probe.needles if n.lower() not in low]
     if missing:
-        return False, f"output no longer mentions {', '.join(missing)}"
+        if login:
+            return False, f"untested: {name} asked for a login before reading the flag ({said})"
+        return False, (f"output no longer mentions {', '.join(missing)}"
+                       + (f"; it printed: {said}" if said else ""))
     unmatched = [p for p in probe.patterns if not re.search(p, out, re.M)]
     if unmatched:
         return False, f"output no longer matches {', '.join(unmatched)}"
@@ -71,13 +100,7 @@ def report(*, probes=True, project_root=None):
                  "probes": []}
         if entry["installed"]:
             entry["version"] = harness.version()
-            try:
-                harness.credential_env(harness.real_home())
-                files = harness.credential_files(harness.real_home())
-                missing = [str(f) for f in files if not f.exists()]
-                entry["credentials"] = "missing: " + ", ".join(missing) if missing else "present"
-            except RuntimeError as exc:
-                entry["credentials"] = str(exc)
+            entry["credentials"] = harness.credential_status(harness.real_home())
             if probes:
                 for probe in harness.probes:
                     ok, detail = run_probe(name, probe)

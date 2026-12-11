@@ -318,6 +318,21 @@ class Harness:
         """Environment that points the harness at a private state directory."""
         return {self.home_variable: str(home)}
 
+    def credential_status(self, real_home):
+        """What `convene doctor` says about the operator's login, in a few words.
+
+        The default reads what a seat would be given: the environment the
+        harness asks for and the files an enforced jail binds. A harness
+        whose login no file shows asks its CLI instead, and says
+        `confirmed`, `missing: ...` or `unconfirmed: ...`.
+        """
+        try:
+            self.credential_env(real_home)
+        except RuntimeError as exc:
+            return str(exc)
+        missing = [str(f) for f in self.credential_files(real_home) if not f.exists()]
+        return "missing: " + ", ".join(missing) if missing else "present"
+
     # Subclasses implement:
     #   resolve(model, effort, environ) -> dict with model, effort, evidence
     #   prepare_home(home)              -> None; onboarding state a fresh home needs
@@ -328,6 +343,7 @@ class Harness:
     #   session_paths(home, session_id) -> [Path]
     #   receipt(seat, record, home, expected_session=None) -> dict
     #   preflight(seat, argv, launched, home) -> dict (optional; see above)
+    #   credential_status(real_home)    -> str (optional; see above)
     #   usage_totals(usage) -> dict | None
     #   probes -> tuple of doctor.Probe
 

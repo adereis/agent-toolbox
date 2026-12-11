@@ -912,6 +912,46 @@ class DoctorTests(unittest.TestCase):
         data = doctor.report(probes=False)
         self.assertIn("auth.json", data["harnesses"]["codex"]["credentials"])
 
+    def test_an_agy_login_is_confirmed_by_asking_the_account(self):
+        """No file shows agy's keyring login, so a home without credential
+        files proves nothing either way; `agy usage` answering does."""
+        for name in ("oauth_creds.json", "google_accounts.json", "installation_id"):
+            (self.box.home / ".gemini" / name).unlink(missing_ok=True)
+        data = doctor.report(probes=False)
+        self.assertEqual(data["harnesses"]["agy"]["credentials"],
+                         "confirmed (`agy usage` read the account)")
+
+    def test_a_signed_out_agy_is_named_and_its_probe_left_untested(self):
+        """Signed out, agy asks for a login before it reads `--model`, so the
+        probe must not report the flag dead."""
+        with patch.dict(os.environ, {"CONVENE_STUB_AGY_SIGNED_OUT": "1"}):
+            data = doctor.report()
+        entry = data["harnesses"]["agy"]
+        self.assertTrue(entry["credentials"].startswith("missing: agy is not signed in"),
+                        entry["credentials"])
+        self.assertIn("Please sign in", entry["credentials"])
+        probe = entry["probes"][0]
+        self.assertFalse(probe["ok"])
+        self.assertTrue(probe["detail"].startswith("untested: agy asked for a login"),
+                        probe["detail"])
+        self.assertNotIn("dead", probe["detail"])
+        text, bad = doctor.render(data)
+        self.assertIn("credentials missing: agy is not signed in", text)
+        self.assertTrue(bad)
+
+    def test_a_dead_flag_names_what_the_cli_printed(self):
+        probe = doctor.Probe("--bogus", ("--version",), needles=("never-printed",),
+                             why="reason here")
+        ok, detail = doctor.run_probe("agy", probe)
+        self.assertFalse(ok)
+        self.assertIn("accepted a deliberately invalid value", detail)
+        self.assertIn("it printed: 1.2.7", detail)
+
+    def test_first_line_skips_spinner_frames_and_escapes(self):
+        out = "\r⠋ Fetching usage...\r⠙ Fetching usage...\r\x1b[K\nError: Please sign in.\nmore"
+        self.assertEqual(doctor.first_line(out), "Error: Please sign in.")
+        self.assertEqual(doctor.first_line(""), "")
+
 
 if __name__ == "__main__":
     unittest.main()

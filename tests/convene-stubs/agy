@@ -33,6 +33,21 @@ if args == ["models"]:
           "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n"
           "gemini-3.7-flash-low\tGemini 3.7 Flash (Low)")
     sys.exit(0)
+signed_out = bool(os.environ.get("CONVENE_STUB_AGY_SIGNED_OUT"))
+if args == ["usage"]:
+    # The real one draws a spinner on stderr while it asks the account.
+    sys.stderr.write("\r⠋ Fetching usage...\r⠙ Fetching usage...\r\x1b[K")
+    if signed_out:
+        print("Error: Please sign in to view account usage. Launch the CLI without "
+              "arguments to sign in.", file=sys.stderr)
+        sys.exit(1)
+    print("Gemini Models\tWeekly Limit Remaining\t40%\t2026-01-08T00:00:00Z")
+    sys.exit(0)
+if signed_out and "-p" in args:
+    # A login comes before flags: the real agy never reaches the model check.
+    print("Authentication required. Please visit the URL to log in:\n"
+          "  https://accounts.example.invalid/oauth2/auth")
+    sys.exit(1)
 if "--model" in args and args[args.index("--model") + 1] == "bogus-model-xyz":
     print("Error: model 'bogus-model-xyz' not recognized. Available models: gemini-3.8-flash-low", file=sys.stderr)
     sys.exit(1)

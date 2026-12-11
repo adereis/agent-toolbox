@@ -157,6 +157,25 @@ class Antigravity(Harness):
         # whose agy answered fine.
         return {}
 
+    def credential_status(self, real_home):
+        # No file shows a keyring login, so the doctor asks agy. `agy usage`
+        # reads the account's quota without calling a model; with no login it
+        # refuses ("Please sign in to view account usage", seen on 1.5.24).
+        # It reaches the network, as the `--model` probe does.
+        from convene.doctor import first_line
+        try:
+            result = subprocess.run([self.name, "usage"], capture_output=True, text=True,
+                                    timeout=60, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return f"unconfirmed: `agy usage` did not run ({exc})"
+        if result.returncode == 0:
+            return "confirmed (`agy usage` read the account)"
+        out = (result.stdout or "") + (result.stderr or "")
+        said = first_line(out)
+        if "sign in" in out.lower():
+            return f"missing: agy is not signed in; run `agy` once to log in ({said})"
+        return f"unconfirmed: `agy usage` exited {result.returncode}" + (f": {said}" if said else "")
+
     def stage_credentials(self, home, real_home):
         raise RuntimeError("agy has no private-home tier: nothing relocates ~/.gemini; use "
                            "isolation = \"enforced\" (Linux, bubblewrap) or \"none\"")

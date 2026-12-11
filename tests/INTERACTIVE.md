@@ -265,12 +265,15 @@ credential file under `~/.gemini` (none on 1.5.22), so no file shows the
 login. One seat on a cheap model tier `agy models` lists (`hydrogen` at
 `effort = "low"`).
 
-**Doctor:** `convene doctor` must list `agy` with a version and its
-`--model` probe `✓`. That probe is the login check: it reaches the
-network, unlike the others, because agy refreshes its token before
-validating flags. agy's `credentials present` is not evidence of a
-login, since no credential file is required and the line only says none
-is missing.
+**Doctor:** `convene doctor` must list `agy` with a version, `credentials
+confirmed`, and its `--model` probe `✓`. Doctor confirms the login by
+asking `agy usage`, which reads the account's quota without calling a
+model. The `--model` probe reaches the network, unlike the others,
+because agy refreshes its token before validating flags. Signed out, the
+credentials read `missing: agy is not signed in` and the probe reads
+`untested: agy asked for a login`, never a dead flag. To see that
+without signing out, run doctor with the session bus hidden (`bwrap
+--dev-bind / / --tmpfs /run/user/$(id -u)`, `HOME` an empty directory).
 
 **Panel / ask:** a one-seat panel or `convene ask` with `harness = "agy"`,
 on Linux with bubblewrap and `xdg-dbus-proxy`, so it runs under the
