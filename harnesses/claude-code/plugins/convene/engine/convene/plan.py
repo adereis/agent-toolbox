@@ -278,7 +278,8 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
         if item.get("persona", defaults.get("persona")) is not None else None
     if seat["persona"] is None:
         raise ValueError(f"seat {seat['id']!r}: name a persona")
-    private = [staging.entry(m, plan_dir, project_root) for m in item.get("materials", [])]
+    private = [e for m in item.get("materials", [])
+               for e in staging.entries(m, plan_dir, project_root)]
     seat["_private"] = private
     return seat
 
@@ -538,12 +539,14 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
             defaults[key] = value
 
     brief = asked = _brief(supplied, plan_dir)
-    common = [staging.entry(m, plan_dir, project_root) for m in supplied.get("materials", [])]
+    common = [e for m in supplied.get("materials", [])
+              for e in staging.entries(m, plan_dir, project_root)]
     delta = None
     spec = range_spec or (supplied.get("panel") or {}).get("range")
     if kind == "panel":
         delta = panel.resolve_range(project_root, spec)
-        common = [staging.entry(m, plan_dir, project_root) for m in panel.materials(project_root, delta)] + common
+        common = [e for m in panel.materials(project_root, delta)
+                  for e in staging.entries(m, plan_dir, project_root)] + common
         brief = panel.brief_prelude(delta, project_root) + "\n" + brief
     elif spec:
         raise ValueError("--range applies to kind = \"panel\" only")
@@ -594,6 +597,8 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
     if len({s["id"] for s in seats}) != len(seats):
         raise ValueError("duplicate seat id")
     _check_repo_ro(seats, project_root)
+    for seat in seats:
+        staging.check_unique(common + seat["_private"])
     hostpaths.refuse(asked, seats, project_root, lambda seat: common + seat["_private"], "brief")
     if synthesizer and synthesizer not in {s["id"] for s in seats}:
         raise ValueError(f"synthesis.by names no seat: {synthesizer!r}")

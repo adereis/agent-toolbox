@@ -28,7 +28,7 @@ annotated template is `templates/panel.toml`.
 | `env` | `[]` | operator environment variable names passed through to seats |
 | `instrument` | `review` for a panel | what every seat is asked to produce |
 | `brief` | required | `{ text = "..." }` or `{ path = "brief.md" }` (relative to the plan) |
-| `materials` | `[]` | common materials: `{ path, label, source?, relative_to? }` or `{ path, text, label }` |
+| `materials` | `[]` | common materials: `{ path, label?, as?, source?, relative_to? }` or `{ path, text, label? }`; a `path` may be a file or a directory, relative, absolute or `~/` |
 | `panel.range` | none | `A..B` or `HEAD`; `--range` on the command line overrides it |
 | `seats` | required | list of seats; every seat default above may be repeated per seat |
 | `seats[].id` | required | an identifier; appears on the board |
@@ -50,9 +50,17 @@ spelling, and so is one naming `workspace` (now `scope`) or `isolation`
 has).
 
 Material paths are relative to the project root unless
-`relative_to = "plan"`. Instruction files (`AGENTS.md`, `CLAUDE.md`,
-`GEMINI.md`, `.claude/`, `.codex/`, `.gemini/`) are refused as materials. A `label` is what the
-seats are told about the file.
+`relative_to = "plan"`; an absolute or `~/` path names a file anywhere
+on the machine, such as a render in a scratchpad. A material lands under
+`materials/` at its relative `path`, or at `as` when given, or under its
+own name when its path is absolute (`/home/me/tmp/proposal.md` lands as
+`materials/proposal.md`). A directory stages every file under it at the
+same relative paths, skipping hidden files and folders, so `path = "m"`
+gives `materials/m/a.jpg`; a symlink inside it is refused, and a `label`
+is repeated for each file with its relative name. Two entries landing on
+one path are refused; give one an `as`. Instruction files (`AGENTS.md`,
+`CLAUDE.md`, `GEMINI.md`, `.claude/`, `.codex/`, `.gemini/`) are refused
+as materials. A `label` is what the seats are told about the file.
 
 ## Run directory
 

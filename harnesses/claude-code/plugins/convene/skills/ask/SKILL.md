@@ -117,7 +117,9 @@ Options go before or after the seat:
 - `--tools none|read|write` sets the tool set. The default is
   `read` (or `write` when `--out` or `--clone` is passed).
 - `--file PATH` (repeatable) stages a file (such as an image or note
-  outside the checkout) under `materials/` for the seat to read.
+  outside the checkout) under `materials/` for the seat to read; a
+  directory stages every file under it, hidden ones skipped, as
+  `materials/DIR/...`.
 - `--out PATH` asks the seat to write `outbox/<filename>`, archives it on
   the board, and copies it to `PATH` once the turn completes.
 - `--no-web` closes web search and fetch, which are on by default. Close

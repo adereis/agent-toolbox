@@ -68,6 +68,19 @@ class AskTests(unittest.TestCase):
         self.assertIn('next: convene ask --to q1 "FOLLOW-UP"', text)
         self.assertEqual(round_.status(root)["unfinished"], None, "an answered ask is finished")
 
+    def test_a_file_may_be_a_directory(self):
+        """`--file DIR` stages the folder's files under its own name."""
+        shots = self.box.root / "shots"
+        (shots / "mobile").mkdir(parents=True)
+        (shots / "home.png").write_bytes(b"png")
+        (shots / "mobile/home.png").write_bytes(b"png")
+        code, text = self.cli("ask", "codex", "--file", str(shots), "Review the shots.",
+                              "--name", "q-dir")
+        self.assertEqual(code, 0, text)
+        start = self.prompt(self.only_run(), "codex", 1)
+        self.assertIn("materials/shots/home.png", start)
+        self.assertIn("materials/shots/mobile/home.png", start)
+
     def test_a_follow_up_resumes_the_same_session_with_the_message_alone(self):
         self.assertEqual(self.cli("ask", "codex", "First question?", "--name", "q2")[0], 0)
         root = self.only_run()

@@ -38,8 +38,9 @@ listen; fix the ignore rules in the project instead.
 **Name only what the seat can see.** A seat sees the repository (when
 its scope is `repo`), its own clone (`clone`) and its
 `materials/`. A file elsewhere on this machine, such as a diff in
-`~/tmp` or a render in a scratchpad, goes in the plan's `materials` and
-is named in the brief as `materials/NAME`. `prepare` refuses a brief
+`~/tmp` or a render in a scratchpad, goes in the plan's `materials` by
+its absolute or `~/` path and is named in the brief as `materials/NAME`;
+a folder of screenshots is one entry, named as `materials/FOLDER/...`. `prepare` refuses a brief
 naming a host path a jailed seat cannot see, and `run` refuses such a
 chair note, before any model is called. In a clone, name repository
 files by their path relative to the repository root.

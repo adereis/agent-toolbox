@@ -50,6 +50,15 @@ class UnseenPathTests(unittest.TestCase):
         self.assertEqual(lines, [f"{self.diff}: staged for the seat as materials/review.diff; "
                                  "write that path instead"])
 
+    def test_a_staged_directory_is_named_by_its_materials_path(self):
+        views = self.scratch / "views"
+        staged = [{"path": "views/pair_a.jpg", "source": {
+            "kind": "file", "path": str(views / "pair_a.jpg"), "directory": str(views),
+            "directory_as": "views"}}]
+        lines = self.unseen(f"Compare the renders in {views}.", staged)
+        self.assertEqual(lines, [f"{views}: staged for the seat as materials/views; "
+                                 "write that path instead"])
+
     def test_a_clone_seat_is_told_to_use_the_repository_relative_path(self):
         lines = self.unseen(f"Fix {self.box.project}/src/app.py.", scope="clone")
         self.assertEqual(len(lines), 1)

@@ -222,7 +222,8 @@ def main(argv=None):
                    help="delegate a task: the seat commits in its own clone and its commits "
                         "land as the branch convene/RUN")
     p.add_argument("--file", action="append", default=[], metavar="PATH",
-                   help="stage a file under materials/ for the seat to read (repeatable)")
+                   help="stage a file, or a directory's files, under materials/ for the "
+                        "seat to read (repeatable)")
     p.add_argument("--out", metavar="PATH", default=None,
                    help="ask the seat to write outbox/NAME and copy it to PATH")
     p.add_argument("--context", default=None, choices=tuple(harnesses.CONTEXTS),

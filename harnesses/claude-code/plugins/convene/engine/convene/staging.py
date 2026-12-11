@@ -4,11 +4,20 @@ Materials are copied, never linked, and hashed once staged. A filename
 carrying a model id, an author or a verdict puts that in the room, so seats
 are shown a label when the plan gives one. Instruction files never travel
 as materials: a staged AGENTS.md is a prompt injection with a filename.
+
+A material's source may be relative to the project (or, with
+`relative_to = "plan"`, to the plan), absolute, or home-relative, because
+host files outside the project are a normal input: renders in a
+scratchpad, a diff in `~/tmp`. It lands under `materials/` at its `path`
+when that is relative, else at its `as`, else under its own name. A
+directory expands to every file under it, at the same relative paths,
+skipping hidden entries; a folder of screenshots is one entry.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import os
+from pathlib import Path, PurePosixPath
 
 from convene.storage import relative
 
@@ -16,40 +25,116 @@ FORBIDDEN_PARTS = {"AGENTS.md", "CLAUDE.md", "CODEX.md", "GEMINI.md", ".claude",
                    ".convene", ".gemini"}
 
 
-def entry(item, plan_dir, project_root):
-    """Normalize one material entry to {path, label, source} with bytes read."""
+def _staged_name(value):
+    """The relative path under `materials/` an entry lands at."""
+    try:
+        staged = relative(value)
+    except ValueError:
+        raise ValueError(
+            f"a material lands under materials/ at a plain relative path, and {value!r} is "
+            "not one; give the entry `as = \"NAME\"` for where it lands (its source may "
+            "stay absolute or home-relative)") from None
+    if any(part in FORBIDDEN_PARTS for part in staged.parts):
+        raise ValueError(f"instruction files never travel as materials: {staged}")
+    return staged
+
+
+def _source(item, plan_dir, project_root):
+    """The host path an entry copies from, and the relative name it lands at."""
+    source_path = Path(str(item.get("source", item["path"]))).expanduser()
+    base = Path(plan_dir) if item.get("relative_to") == "plan" else Path(project_root)
+    physical = source_path if source_path.is_absolute() else base / source_path
+    if "as" in item:
+        name = item["as"]
+    elif "source" in item or not Path(str(item["path"])).expanduser().is_absolute():
+        name = item["path"]
+    else:
+        # An absolute path names a host file, not a place under materials/;
+        # it lands under its own name.
+        name = physical.name
+    return Path(os.path.normpath(physical)), str(name)
+
+
+def entries(item, plan_dir, project_root):
+    """Normalize one material entry to a list of {path, label, source, content}.
+
+    A file is one entry; a directory is one per file under it.
+    """
     if isinstance(item, str):
         item = {"path": item}
     if not isinstance(item, dict) or "path" not in item and "text" not in item:
         raise ValueError(f"a material needs a path or text: {item!r}")
-    staged = relative(item.get("as", item["path"]))
-    if any(part in FORBIDDEN_PARTS for part in staged.parts):
-        raise ValueError(f"instruction files never travel as materials: {staged}")
-    if "text" in item:
-        content = str(item["text"]).encode("utf-8")
-        source = {"kind": "inline"}
-    else:
-        source_path = Path(item.get("source", item["path"]))
-        base = Path(plan_dir) if item.get("relative_to") == "plan" else Path(project_root)
-        physical = source_path if source_path.is_absolute() else base / source_path
-        if physical.is_symlink():
-            raise ValueError(f"material source is a symlink: {physical}")
-        if not physical.is_file():
-            raise ValueError(f"material not found: {physical}")
-        content = physical.read_bytes()
-        source = {"kind": "file", "path": str(physical)}
     label = item.get("label")
     if label is not None and (not isinstance(label, str) or not label.strip()):
-        raise ValueError(f"material label must be text: {staged}")
-    return {"path": str(staged), "label": label, "source": source, "content": content}
+        raise ValueError(f"material label must be text: {item.get('path')!r}")
+    if "text" in item:
+        staged = _staged_name(item.get("as", item["path"]))
+        return [{"path": str(staged), "label": label, "source": {"kind": "inline"},
+                 "content": str(item["text"]).encode("utf-8")}]
+    physical, name = _source(item, plan_dir, project_root)
+    staged = _staged_name(name)
+    if physical.is_symlink():
+        raise ValueError(f"material source is a symlink: {physical}; name the file it "
+                         "points to")
+    if physical.is_file():
+        return [{"path": str(staged), "label": label,
+                 "source": {"kind": "file", "path": str(physical)},
+                 "content": physical.read_bytes()}]
+    if not physical.is_dir():
+        raise ValueError(f"material not found: {physical}")
+    out = []
+    for directory, dirs, files in os.walk(physical):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for file in sorted(f for f in files if not f.startswith(".")):
+            path = Path(directory) / file
+            rel = path.relative_to(physical)
+            if path.is_symlink():
+                raise ValueError(f"material {physical} holds a symlink, {rel}; a staged "
+                                 "tree is copied, never linked, so list its files instead")
+            if not path.is_file():
+                continue
+            out.append({"path": str(_staged_name(str(staged / rel))),
+                        "label": f"{label}, {rel}" if label else None,
+                        "source": {"kind": "file", "path": str(path),
+                                   "directory": str(physical), "directory_as": str(staged)},
+                        "content": path.read_bytes()})
+    if not out:
+        raise ValueError(f"material directory {physical} holds no files (hidden ones are "
+                         "skipped)")
+    return out
 
 
-def stage(entries, directory):
+def check_unique(staged):
+    """Refuse two entries landing on one path, or a file where a folder goes.
+
+    `stage` writes in order, so a second file of the same name would
+    silently replace the first: two screenshots called `home.png` from two
+    folders is the usual way to get there.
+    """
+    seen = {}
+    for item in staged:
+        path = str(PurePosixPath(item["path"]))
+        if path in seen:
+            raise ValueError(f"two materials land at materials/{path} ({seen[path]} and "
+                             f"{_origin(item)}); give one of them `as = \"NAME\"`")
+        seen[path] = _origin(item)
+    for name in seen:
+        for parent in PurePosixPath(name).parents:
+            if str(parent) in seen:
+                raise ValueError(f"materials/{parent} is a file and also the folder of "
+                                 f"materials/{name}; give one of them `as = \"NAME\"`")
+
+
+def _origin(item):
+    return (item.get("source") or {}).get("path") or "inline text"
+
+
+def stage(staged, directory):
     """Write staged entries under `directory`; returns the list without bytes."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     listed = []
-    for item in entries:
+    for item in staged:
         target = directory / item["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(item["content"])
@@ -57,10 +142,10 @@ def stage(entries, directory):
     return listed
 
 
-def listing(entries):
+def listing(staged):
     """The materials as a seat is told about them: label first, path second."""
     lines = []
-    for item in entries:
+    for item in staged:
         shown = f"materials/{item['path']}"
         lines.append(f"- {item['label']} ({shown})" if item.get("label") else f"- {shown}")
     return "\n".join(lines)

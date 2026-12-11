@@ -63,6 +63,9 @@ def unseen(text, seat, project_root, materials):
     project = Path(os.path.normpath(project_root))
     staged = {os.path.normpath(m["source"]["path"]): m["path"] for m in materials
               if (m.get("source") or {}).get("kind") == "file"}
+    # A directory staged whole is named in a brief by its own path too.
+    staged.update({os.path.normpath(m["source"]["directory"]): m["source"]["directory_as"]
+                   for m in materials if (m.get("source") or {}).get("directory_as")})
     visible = [Path(t) for t in VISIBLE_TREES]
     if seat.get("scope") == "repo":
         visible.append(project)

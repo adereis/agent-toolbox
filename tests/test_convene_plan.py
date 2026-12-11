@@ -266,13 +266,73 @@ class PlanTests(unittest.TestCase):
 
     def test_instruction_files_never_travel_as_materials(self):
         for path in ("AGENTS.md", "docs/../CLAUDE.md", ".claude/settings.json"):
-            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "instruction files|invalid relative"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "instruction files|plain relative path"):
                 self.prepare(self.box.plan(materials=[{"path": path}]))
 
     def test_symlinked_material_is_refused(self):
         (self.box.project / "link.md").symlink_to(self.box.project / "docs.md")
         with self.assertRaisesRegex(ValueError, "symlink"):
             self.prepare(self.box.plan(materials=[{"path": "link.md"}]))
+
+    def test_a_directory_material_expands_to_its_files(self):
+        """A folder of screenshots is one entry; hidden files stay behind."""
+        shots = self.box.project / "m"
+        (shots / "mobile").mkdir(parents=True)
+        (shots / "a.jpg").write_bytes(b"jpeg")
+        (shots / "mobile/b.png").write_bytes(b"png")
+        (shots / ".DS_Store").write_bytes(b"junk")
+        (shots / ".cache").mkdir()
+        (shots / ".cache/c.png").write_bytes(b"hidden")
+        root, frozen = self.prepare(self.box.plan(materials=[
+            {"path": "m", "label": "the screenshots"}]))
+        work = environment_of(root) / "work/skeptic/materials"
+        self.assertEqual((work / "m/a.jpg").read_bytes(), b"jpeg")
+        self.assertEqual((work / "m/mobile/b.png").read_bytes(), b"png")
+        self.assertFalse((work / "m/.DS_Store").exists())
+        self.assertFalse((work / "m/.cache").exists())
+        start = (work.parent / "START.md").read_text()
+        self.assertIn("- the screenshots, a.jpg (materials/m/a.jpg)", start)
+        self.assertIn("- the screenshots, mobile/b.png (materials/m/mobile/b.png)", start)
+
+    def test_an_absolute_or_home_relative_material_lands_under_its_name(self):
+        """Host files outside the project are a normal input, as a scratchpad's are."""
+        scratch = self.box.home / "tmp/review"
+        scratch.mkdir(parents=True)
+        (scratch / "proposal.md").write_text("fictitious proposal\n")
+        (scratch / "shots").mkdir()
+        (scratch / "shots/home.png").write_bytes(b"png")
+        root, frozen = self.prepare(self.box.plan(materials=[
+            {"path": str(scratch / "proposal.md")},
+            {"path": "~/tmp/review/shots"},
+            {"path": str(scratch / "proposal.md"), "as": "copy/proposal.md"}]))
+        work = environment_of(root) / "work/skeptic/materials"
+        self.assertEqual((work / "proposal.md").read_text(), "fictitious proposal\n")
+        self.assertEqual((work / "shots/home.png").read_bytes(), b"png")
+        self.assertTrue((work / "copy/proposal.md").is_file())
+        sources = {m["path"]: m["source"].get("path") for m in frozen["materials"]}
+        self.assertEqual(sources["shots/home.png"], str(scratch / "shots/home.png"))
+
+    def test_two_materials_landing_on_one_path_are_refused(self):
+        for name in ("one", "two"):
+            (self.box.home / name).mkdir()
+            (self.box.home / name / "home.png").write_bytes(name.encode())
+        with self.assertRaisesRegex(ValueError, "two materials land at materials/home.png"):
+            self.prepare(self.box.plan(materials=[{"path": str(self.box.home / "one/home.png")},
+                                                  {"path": str(self.box.home / "two/home.png")}]))
+        with self.assertRaisesRegex(ValueError, "is a file and also the folder"):
+            self.prepare(self.box.plan(materials=[{"path": "docs.md", "as": "one"},
+                                                  {"path": str(self.box.home / "one")}]))
+
+    def test_a_directory_material_refuses_links_and_emptiness(self):
+        (self.box.project / "m").mkdir()
+        (self.box.project / "m/link.md").symlink_to(self.box.project / "docs.md")
+        with self.assertRaisesRegex(ValueError, "holds a symlink, link.md"):
+            self.prepare(self.box.plan(materials=[{"path": "m"}]))
+        (self.box.project / "m/link.md").unlink()
+        with self.assertRaisesRegex(ValueError, "holds no files"):
+            self.prepare(self.box.plan(materials=[{"path": "m"}]))
+        with self.assertRaisesRegex(ValueError, "material not found"):
+            self.prepare(self.box.plan(materials=[{"path": "/no/such/file.png"}]))
 
     def test_range_resolution(self):
         with self.assertRaisesRegex(ValueError, "covers no commits"):
