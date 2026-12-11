@@ -206,9 +206,14 @@ shell commands or through symlinks. Compaction is
 detected rather than prevented (the plan records `compaction = "detected"`),
 and its only tiers are `enforced` (the jail binds a private `~/.gemini`)
 and `none`; `private-home` is refused by name. Its token lives in the login
-keyring, where no file shows it, so `convene doctor` confirms the login by
-asking `agy usage`, which reads the account's quota without calling a
-model. To reach the keyring, the enforced jail runs `xdg-dbus-proxy` (Fedora: `dnf install
+keyring, or, when agy cannot read the keyring, in
+`~/.gemini/antigravity-cli/antigravity-oauth-token`, which the jail binds
+read-only at launch, so a sign-in made after `prepare` still reaches the
+seat. `convene doctor` confirms the login by asking `agy usage`, which
+reads the account's quota without calling a model, and every agy turn
+asks it again inside the seat's own wrapper first: a seat that is not
+signed in where it runs is refused before its turn with the fix, and its
+receipt's `login` field says what the check found. To reach the keyring, the enforced jail runs `xdg-dbus-proxy` (Fedora: `dnf install
 xdg-dbus-proxy`) filtered to `org.freedesktop.secrets` and binds only that
 socket; the receipt flags it, because the secrets service exposes every
 secret the keyring holds. Without the proxy, `enforced` is unavailable for

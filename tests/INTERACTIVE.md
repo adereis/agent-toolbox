@@ -262,7 +262,10 @@ say `judging is advisory`.
 and `xdg-dbus-proxy`, run from a desktop session. Current agy keeps its
 login in the keyring, reached over the session bus, and writes no
 credential file under `~/.gemini` (none on 1.5.22), so no file shows the
-login. One seat on a cheap model tier `agy models` lists (`hydrogen` at
+login. When agy cannot read the keyring it saves the login to
+`~/.gemini/antigravity-cli/antigravity-oauth-token` instead (1.5.29 with
+oo7-daemon); its log then says `falling back to file`, and the jail
+binds that file read-only. One seat on a cheap model tier `agy models` lists (`hydrogen` at
 `effort = "low"`).
 
 **Doctor:** `convene doctor` must list `agy` with a version, `credentials
@@ -274,6 +277,8 @@ credentials read `missing: agy is not signed in` and the probe reads
 `untested: agy asked for a login`, never a dead flag. To see that
 without signing out, run doctor with the session bus hidden (`bwrap
 --dev-bind / / --tmpfs /run/user/$(id -u)`, `HOME` an empty directory).
+`convene doctor --live agy` must answer jailed and unjailed; the jailed
+receipt's `login` reads `confirmed in the seat`.
 
 **Panel / ask:** a one-seat panel or `convene ask` with `harness = "agy"`,
 on Linux with bubblewrap and `xdg-dbus-proxy`, so it runs under the

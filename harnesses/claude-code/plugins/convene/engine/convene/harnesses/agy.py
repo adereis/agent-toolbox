@@ -146,13 +146,21 @@ class Antigravity(Harness):
         Path(home).mkdir(parents=True, exist_ok=True)
 
     def credential_files(self, real_home):
-        # Bound where a machine has them. agy signs in through the login
-        # keyring, reached over the session bus the jail proxies in, and a
-        # current release (seen on 1.5.22) writes none of these: they are
-        # what the Gemini CLI it grew out of left behind.
+        # Bound read-only where a machine has them, at launch, so a sign-in
+        # made after prepare reaches the seat. agy keeps its login in the
+        # login keyring, reached over the session bus the jail proxies in.
+        # When the keyring cannot be read (seen on 1.5.29 with oo7-daemon:
+        # "Unknown object '/org/freedesktop/secrets/prompt/p0'") it falls
+        # back to `antigravity-cli/antigravity-oauth-token`, and a jail
+        # without that file reads as signed out. A seat that refreshes the
+        # token cannot save it back and goes on with the refreshed copy in
+        # memory; Google keeps the refresh token, so the operator's stays
+        # good. The other names are what the Gemini CLI it grew out of
+        # left behind.
         real_home = Path(real_home)
         return [real_home / name
-                for name in ("oauth_creds.json", "google_accounts.json", "installation_id")
+                for name in ("oauth_creds.json", "google_accounts.json", "installation_id",
+                             "antigravity-cli/antigravity-oauth-token")
                 if (real_home / name).exists()]
 
     def credential_env(self, real_home, environ=None):
@@ -180,6 +188,42 @@ class Antigravity(Harness):
         if "sign in" in out.lower():
             return f"missing: agy is not signed in; run `agy` once to log in ({said})"
         return f"unconfirmed: `agy usage` exited {result.returncode}" + (f": {said}" if said else "")
+
+    def preflight(self, seat, argv, launched, home):
+        """Ask agy inside the seat's own wrapper whether it is signed in.
+
+        A login the host has can still be missing where the seat runs: a
+        keyring the jail's bus cannot read, a token file the jail does not
+        bind. Then the turn ends in under a second with "authentication
+        required" and no conversation, which reads as a broken receipt.
+        `agy usage` reads the account without calling a model, so a seat
+        that is signed out is refused before its turn, with the fix. A
+        check that cannot reach a verdict (no network, a timeout) lets the
+        turn run and is recorded, since the turn itself will say more.
+        """
+        from convene.doctor import first_line
+        wrapper = launched.argv[: len(launched.argv) - len(argv)]
+        try:
+            result = subprocess.run([*wrapper, self.name, "usage"], capture_output=True,
+                                    text=True, timeout=90, env=launched.env, cwd=launched.cwd,
+                                    pass_fds=launched.pass_fds, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {"login": f"unconfirmed: `agy usage` did not finish in the seat ({exc})"}
+        if result.returncode == 0:
+            return {"login": "confirmed in the seat (`agy usage` read the account)"}
+        out = (result.stdout or "") + (result.stderr or "")
+        said = first_line(out)
+        if re.search(r"sign in|log in|authenticat|not logged", out, re.I):
+            raise RuntimeError(
+                f"agy is not signed in where this seat runs: `agy usage` there said "
+                f"\"{said}\". It was refused before its turn and no model was called. agy "
+                "keeps its login in the login keyring, or in "
+                "~/.gemini/antigravity-cli/antigravity-oauth-token when the keyring cannot "
+                "be read, and the seat gets both. Run `agy` once to sign in, check "
+                "`convene doctor`, and run the round again; `convene doctor --live agy` "
+                "compares a jailed turn with an unjailed one")
+        return {"login": f"unconfirmed: `agy usage` exited {result.returncode} in the seat"
+                         + (f": {said}" if said else "")}
 
     def stage_credentials(self, home, real_home):
         raise RuntimeError("agy has no private-home tier: nothing relocates ~/.gemini; use "
@@ -217,12 +261,19 @@ class Antigravity(Harness):
         results = [r["result"] for r in stream if r.get("event") == "result"]
         ids = {cid for r in stream
                if (cid := r.get("conversation_id") or (r.get("result") or {}).get("conversation_id"))}
+        if len(results) == 1 and results[0].get("status") not in DONE:
+            # A turn agy refused before it opened a conversation (no login,
+            # an unknown model) has a result and no id; its own error is the
+            # reason, not the missing id.
+            result = results[0]
+            said = str(result.get("error") or result.get("response") or "")[:200]
+            hint = ("; agy was not signed in where the seat ran, so run `agy` once to sign in "
+                    "and check `convene doctor`" if re.search(r"authenticat|sign in|log in",
+                                                               said, re.I) else "")
+            raise RuntimeError(f"agy result status {result.get('status')!r}: {said}{hint}")
         if len(results) != 1 or len(ids) != 1:
             raise RuntimeError("agy has no unique completed result")
         result = results[0]
-        if result.get("status") not in DONE:
-            raise RuntimeError(f"agy result status {result.get('status')!r}: "
-                               f"{str(result.get('error') or result.get('response') or '')[:200]}")
         sid = ids.pop()
         if expected_session and sid != expected_session:
             raise RuntimeError(f"resume landed in conversation {sid}, not {expected_session}")

@@ -287,6 +287,67 @@ class AntigravityTests(unittest.TestCase):
         self.assertFalse(socket.parent.exists(), "finish reaps the proxy and its socket directory")
         self.assertEqual(launched.pass_fds, (), "finish released the pipe a launch never took")
 
+    def test_enforced_jail_binds_the_token_file_agy_falls_back_to(self):
+        """With the keyring unreadable, agy reads its login from a file the
+        jail did not bind, and every jailed turn failed as signed out."""
+        box = Sandbox(self, fake_bwrap=True)
+        token = box.home / ".gemini/antigravity-cli/antigravity-oauth-token"
+        token.parent.mkdir(parents=True)
+        token.write_text('{"token": "fictitious"}')
+        work = box.root / "work"
+        work.mkdir()
+        tier = isolation.get("enforced")
+        with patch.object(bwrap.sys, "platform", "linux"):
+            launched = tier.wrap(["agy"], harness=harnesses.get("agy"), seat_home=box.root / "seat",
+                                 workspace=work, project_root=box.project, repo_ro=False)
+        argv = launched.argv
+        at = argv.index(str(token))
+        self.assertEqual(argv[at - 1], "--ro-bind")
+        self.assertEqual(argv[at + 1], str(token), "bound at its own path inside ~/.gemini")
+        self.assertGreater(at, argv.index(str(box.root / "seat/agy")),
+                           "bound after the private home it sits in")
+        stub = box.root / "seat/agy/antigravity-cli/antigravity-oauth-token"
+        stub.parent.mkdir(parents=True)
+        stub.write_text("")
+        tier.finish(harnesses.get("agy"), box.root / "seat")
+        self.assertFalse(stub.exists(), "the empty mount point is not left as a login")
+
+    def test_a_signed_out_seat_is_refused_before_its_turn(self):
+        os.environ["CONVENE_STUB_AGY_SIGNED_OUT"] = "1"
+        self.addCleanup(os.environ.pop, "CONVENE_STUB_AGY_SIGNED_OUT", None)
+        root, _ = self.prepare(seats=[{"id": "g", "persona": "quinn-t-shun", "harness": "agy",
+                                       "model": "gemini-4-hydrogen", "effort": "low",
+                                       "tools": "write", "env": ["CONVENE_STUB_AGY_SIGNED_OUT"]}])
+        played, _ = round_.run(root)
+        outcome = played[0][1]["g"]
+        self.assertTrue(outcome.startswith("stopped: agy is not signed in where this seat runs"),
+                        outcome)
+        self.assertIn("no model was called", outcome)
+        self.assertIn("Please sign in to view account usage", outcome)
+        self.assertFalse((self.box.home / ".gemini/stub-calls.jsonl").exists(),
+                         "the turn never started")
+
+    def test_a_signed_in_seat_records_the_check(self):
+        root, _ = self.prepare()
+        round_.run(root)
+        got = read(root / "records/g/r001/receipt.json")
+        self.assertEqual(got["status"], "answered", got.get("error"))
+        self.assertEqual(got["login"], "confirmed in the seat (`agy usage` read the account)")
+
+    def test_a_refused_turn_reports_agys_own_error(self):
+        """No login: one ERROR result and no conversation id, which used to
+        read as "no unique completed result"."""
+        record = self.box.root / "record"
+        record.mkdir()
+        write(record / "launch.json", {})
+        (record / "events.jsonl").write_text(
+            '{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"",'
+            '"error":"authentication failed or timed out"}}\n')
+        seat = {"id": "g", "model": "gemini-4-neon-high", "effort": "high", "tools": "write"}
+        with self.assertRaisesRegex(RuntimeError, r"ERROR.*authentication failed or timed out; "
+                                    r"agy was not signed in.*run `agy` once"):
+            harnesses.get("agy").receipt(seat, record, self.box.home / ".gemini")
+
     def test_enforced_jail_needs_the_bus_proxy_for_agy(self):
         agy = harnesses.get("agy")
         real = shutil.which
