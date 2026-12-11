@@ -363,6 +363,30 @@ class PlanTests(unittest.TestCase):
             runs.resolve("missing", self.box.project)
         self.assertEqual(runs.latest(self.box.project), root)
 
+    def test_a_run_name_is_found_from_another_project(self):
+        """Runs are keyed by where `prepare` ran; a name should not be."""
+        elsewhere = self.box.root / "plans"
+        elsewhere.mkdir()
+        root, frozen = self.prepare(self.box.plan(name="plans/p.toml", kind="room",
+                                                  scope="none"),
+                                    project_root=elsewhere, range_spec=None, name="shared")
+        self.assertNotEqual(root.parent, runs.runs_dir(self.box.project))
+        self.assertEqual(runs.resolve("shared", self.box.project), root)
+        # The same name in a second project is ambiguous from a third.
+        other = self.box.root / "other"
+        other.mkdir()
+        self.prepare(self.box.plan(name="other/p.toml", kind="room", scope="none"),
+                     project_root=other, range_spec=None, name="shared")
+        third = self.box.root / "third"
+        third.mkdir()
+        with self.assertRaisesRegex(ValueError, r"(?s)runs of that name exist for 2 other "
+                                    r"projects.*: .*/(plans|other)\n.*: .*/(plans|other)\n.*--project DIR"):
+            runs.resolve("shared", third)
+        self.assertEqual(runs.resolve("shared", other).parent, runs.runs_dir(other),
+                         "the project's own run wins")
+        with self.assertRaisesRegex(ValueError, "no other project has a run named nothing"):
+            runs.resolve("nothing", third)
+
 
 
 class TemplateTests(unittest.TestCase):

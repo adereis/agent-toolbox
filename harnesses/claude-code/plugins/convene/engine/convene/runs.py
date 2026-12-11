@@ -167,13 +167,49 @@ def spelled_as_path(value):
 
 
 def resolve(value, project, env=None, *, must_exist=True):
+    """The run directory a name or path names.
+
+    A bare name is looked up in the project first. Runs are keyed by the
+    directory `prepare` ran in, so a run prepared from a plan's folder is
+    not under the project a later shell sits in; when the project has no
+    run of that name and exactly one other project does, that one is
+    meant. Two or more are named, never guessed between.
+    """
     if spelled_as_path(value):
         root = Path(value).expanduser().resolve()
     else:
         root = (runs_dir(project, env) / identifier(str(value))).resolve()
+        if must_exist and not (root / "plan.json").is_file():
+            found = elsewhere(str(value), env)
+            if len(found) == 1:
+                return found[0]
+            if found:
+                raise ValueError(
+                    f"no run {value} in {project}, and runs of that name exist for "
+                    f"{len(found)} other projects:\n"
+                    + "\n".join(f"  {where}: {_project_of(where)}" for where in found)
+                    + "\npass the run's path instead of its name, or --project DIR")
     if must_exist and not (root / "plan.json").is_file():
-        raise ValueError(f"no run at {root}; `convene runs` lists this project's runs")
+        raise ValueError(f"no run at {root}, and no other project has a run named "
+                         f"{Path(root).name}; `convene runs` lists this project's runs")
     return root
+
+
+def elsewhere(name, env=None):
+    """Every project's run named `name`, as directories."""
+    base = platform.state_home(env)
+    if not base.is_dir():
+        return []
+    return sorted(key / name for key in base.iterdir()
+                  if (key / name / "plan.json").is_file())
+
+
+def _project_of(root):
+    """The project a run directory belongs to, as `register` recorded it."""
+    try:
+        return read(Path(root).parent / "project.json")["root"]
+    except (OSError, ValueError, KeyError):
+        return "project unknown"
 
 
 def listing(project, env=None):

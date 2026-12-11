@@ -364,6 +364,14 @@ clones and private homes, lives under
 `~/.cache`), on the `environment:` line of `convene status`. Neither is
 ever inside the project, on both Linux and macOS.
 
+`<project-key>` is the directory `prepare` or `ask` ran in (its git top
+level), so a verb that takes a run looks up a bare name there first.
+When that project has no run of the name and exactly one other project
+does, the verb uses that one, so `convene run NAME` works from any
+directory. Two other projects with the name are listed with their paths,
+and you pass the run's path or `--project DIR`, which every verb takes
+before or after its own name.
+
 The split is for backups. The records are small and are the run's
 evidence, so keep them. The environment is large, holds a harness login
 while a turn runs, and is worth nothing once the run is over. Its root

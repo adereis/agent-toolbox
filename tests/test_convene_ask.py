@@ -137,6 +137,21 @@ class AskTests(unittest.TestCase):
         self.assertNotIn("(image)", self.prompt(root, "claude", 1))
         self.assertNotIn("pictures", self.prompt(root, "claude", 1))
 
+    def test_a_run_is_found_by_name_from_any_directory(self):
+        """`run`, `status` and `--to` name a run; where the shell is should not matter."""
+        self.assertEqual(self.cli("ask", "codex", "First?", "--name", "q-far")[0], 0)
+        far = self.box.root / "far"
+        far.mkdir()
+        code, text = self.cli("status", "q-far", cwd=far)
+        self.assertEqual(code, 0, text)
+        self.assertIn("q-far", text)
+        code, text = self.cli("ask", "--to", "q-far", "Second?", cwd=far)
+        self.assertEqual(code, 0, text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = main(["board", "q-far", "--project", str(self.box.project)])
+        self.assertEqual(code, 0, out.getvalue())
+
     def test_a_follow_up_resumes_the_same_session_with_the_message_alone(self):
         self.assertEqual(self.cli("ask", "codex", "First question?", "--name", "q2")[0], 0)
         root = self.only_run()

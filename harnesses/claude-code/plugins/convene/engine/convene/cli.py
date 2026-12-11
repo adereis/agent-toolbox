@@ -183,6 +183,8 @@ def main(argv=None):
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", dest="json_after",
                         help="machine-readable output where supported")
+    common.add_argument("--project", default=None, dest="project_after", metavar="PROJECT",
+                        help="project root (default: git top level of cwd)")
     sub = parser.add_subparsers(dest="command", required=True, parser_class=lambda **kw:
                                 argparse.ArgumentParser(parents=[common], **kw))
 
@@ -362,6 +364,7 @@ def main(argv=None):
     elif extra:
         parser.error("unrecognized arguments: " + " ".join(extra))
     args.json = args.json or getattr(args, "json_after", False)
+    args.project = getattr(args, "project_after", None) or args.project
     try:
         return dispatch(args)
     except (ValueError, RuntimeError, OSError) as exc:
