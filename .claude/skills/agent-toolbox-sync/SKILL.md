@@ -64,11 +64,16 @@ the same depends on where Claude Code loads it from, and
 - **Read in place.** A `readFromFolder` field naming this checkout means
   Claude Code loads the plugin from the checkout itself, as Claude Code
   2.1.301 does for a marketplace added from a local path. The next session
-  runs whatever is checked out, so report the plugin as current without
-  updating it. Its copy under `~/.claude/plugins/cache/` is a leftover that
-  nothing loads, and a difference between that copy and the checkout is not
-  staleness. A `readFromFolder` naming another path means the plugin follows
-  that checkout instead; report the path rather than updating.
+  runs whatever is checked out, so its code is current without an update.
+  Its registry record is not: `version` is the one last installed, while
+  `folderVersion` is the checkout's, and `claude plugin list` and `/plugin`
+  report `version`. When the two differ, run `claude plugin update`, which
+  rewrites the record to the checkout's version; leaving it reports a
+  release that is not the one running. Its copy under
+  `~/.claude/plugins/cache/` is a leftover that nothing loads, and a
+  difference between that copy's files and the checkout is not staleness. A
+  `readFromFolder` naming another path means the plugin follows that
+  checkout instead; report the path rather than updating.
 - **Copied.** Without `readFromFolder`, the plugin runs from
   `~/.claude/plugins/cache/<marketplace>/<name>/<version>/`, and a pull
   leaves it stale until it is updated explicitly.
@@ -110,14 +115,19 @@ claude plugin list --json
 
 Report the state with the installer's dry run, before changing anything.
 For each plugin in the manifest, name whether it is absent, installed at
-which scope, read in place from which checkout, or copied and possibly
+which scope, read in place from which checkout (with its recorded
+`version` and the checkout's `folderVersion`), or copied and possibly
 behind the checkout. On apply:
 
 ```bash
 claude plugin marketplace update agent-toolbox             # refresh first
 claude plugin install <name>@agent-toolbox --scope user    # absent
 claude plugin update <name>@agent-toolbox                  # copied
+claude plugin update <name>@agent-toolbox  # read in place, version != folderVersion
 ```
+
+After applying, list again and confirm that every plugin read in place
+reports `version` equal to `folderVersion`; report any that do not.
 
 Use the scope the user selected for this sync; plugin scopes are `user`,
 `project`, and `local`. An update to a copied plugin applies only after

@@ -195,7 +195,14 @@ installed from this checkout, a marketplace added from a local path, is read
 in place on Claude Code 2.1.301: `claude plugin list --json` shows a
 `readFromFolder` field naming the checkout, and the next session loads
 whatever is checked out. A copy under `~/.claude/plugins/cache/` stays on
-disk, but nothing loads it, so a pull needs no update step.
+disk, but nothing loads it, so a pull needs no update step for the code.
+
+The registry still records the version last installed, and
+`claude plugin list` and `/plugin` report that one. After a pull that
+releases a new version, `version` and `folderVersion` in
+`claude plugin list --json` differ until you run
+`claude plugin update convene@agent-toolbox`, which rewrites the record to
+the checkout's version.
 
 A plugin without `readFromFolder` was copied into
 `~/.claude/plugins/cache/<marketplace>/<name>/<version>/`, and a pull leaves
