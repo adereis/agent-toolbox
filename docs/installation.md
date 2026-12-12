@@ -202,7 +202,9 @@ The registry still records the version last installed, and
 releases a new version, `version` and `folderVersion` in
 `claude plugin list --json` differ until you run
 `claude plugin update convene@agent-toolbox`, which rewrites the record to
-the checkout's version.
+the checkout's version. The update leaves the previous version's cache
+directory behind, marked with an `.orphaned_at` file. Nothing loads it
+while the plugin is read in place, so the sync skill deletes it.
 
 A plugin without `readFromFolder` was copied into
 `~/.claude/plugins/cache/<marketplace>/<name>/<version>/`, and a pull leaves

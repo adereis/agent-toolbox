@@ -129,6 +129,25 @@ claude plugin update <name>@agent-toolbox  # read in place, version != folderVer
 After applying, list again and confirm that every plugin read in place
 reports `version` equal to `folderVersion`; report any that do not.
 
+Then remove the old cache copies of every plugin read in place. The user
+has authorized this as part of every sync, so do not ask again. An update
+leaves the previous version's directory behind and marks it with an
+`.orphaned_at` file; nothing loads it, because the session reads the
+checkout. Delete only a directory Claude Code marked that way and that is
+not the plugin's current `installPath`:
+
+```bash
+current=<installPath from claude plugin list --json>
+for d in ~/.claude/plugins/cache/agent-toolbox/<name>/*/; do
+  d=${d%/}
+  [ "$d" != "$current" ] && [ -e "$d/.orphaned_at" ] && rm -rf -- "$d"
+done
+```
+
+Report each version removed. Leave a copied plugin's old directory to
+Claude Code's own orphan cleanup: a session still open on the old version
+runs from those files until it restarts.
+
 Use the scope the user selected for this sync; plugin scopes are `user`,
 `project`, and `local`. An update to a copied plugin applies only after
 Claude Code restarts, so say that rather than implying the new version is
