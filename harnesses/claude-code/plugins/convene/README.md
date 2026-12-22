@@ -439,6 +439,12 @@ isolation tier hides it from the seat's hands:
 | `private-home` | Linux, macOS | private `HOME`, `CLAUDE_CONFIG_DIR`/`CODEX_HOME`, environment allow-list, neutral working directory | `advisory: true`; a tool given an absolute path can open it |
 | `none` | any | nothing; the seat runs in the operator's own harness home | `enforced: false` |
 
+A repository that is a linked git worktree keeps its history inside the
+jail. Its `.git` is a file pointing into the main checkout's `.git`, so
+the jail binds that directory read-only too: `git log`, `git show` and
+`git diff` work, and the main checkout's own files stay absent. The
+receipt's `isolation` object names it under `repository_git_dirs`.
+
 The tier is not a setting. Every seat takes the strongest tier the machine
 offers for its harness, resolved at prepare time, frozen into the plan and
 stamped on every receipt, unless it is trusted (below), which chooses

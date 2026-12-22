@@ -382,8 +382,11 @@ class Enforced:
         for file in harness.credential_files(real):
             if file.exists():
                 read_only.append((str(file), str(virtual_harness_home / file.relative_to(real))))
+        git_dirs = worktrees.outside_git_dirs(project_root) if repo_ro else []
         if repo_ro:
-            read_only.append((str(project_root), str(project_root)))
+            # A linked worktree's history lives in the main checkout's .git;
+            # that directory is bound and nothing else of that checkout is.
+            read_only += [(str(p), str(p)) for p in (project_root, *git_dirs)]
         for source, target in read_only:
             jail += ["--ro-bind", source, target]
         jail += ["--bind", str(workspace), str(virtual_workspace)]
@@ -432,6 +435,7 @@ class Enforced:
             "harness_home_overlay": overlay,
             "chdir": chdir, "workspace": str(virtual_workspace),
             "repository_read_only": str(project_root) if repo_ro else None,
+            "repository_git_dirs": [str(p) for p in git_dirs],
             "session_bus": None if bus is None else
             {"names": list(harness.bus_names), "proxy": BUS_PROXY, "filtered": True},
             "note": "the root is an allow-list of system trees bound read-only, so the "

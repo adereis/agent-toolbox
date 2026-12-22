@@ -46,6 +46,28 @@ def base_commit(project_root):
     return git(project_root, "rev-parse", "HEAD").strip()
 
 
+def outside_git_dirs(project_root):
+    """The directories a checkout's git state lives in, when outside the checkout.
+
+    A linked worktree's `.git` is a file naming a directory inside the main
+    checkout's `.git`, which holds the objects and refs both share. A seat
+    shown the worktree alone has the files and no history: every git
+    command fails. The shared directory holds the per-worktree one, so it
+    is usually the only entry; a submodule or a `--separate-git-dir`
+    checkout is the same case. Empty for an ordinary checkout, and for a
+    directory outside git.
+    """
+    root = Path(project_root).resolve()
+    out = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir",
+              check=False)
+    found = []
+    for line in out.splitlines():
+        path = Path(line)
+        if not any(path == other or other in path.parents for other in (root, *found)):
+            found.append(path)
+    return found
+
+
 def identity(project_root):
     """The author the operator's own commits carry here, and where it came from.
 

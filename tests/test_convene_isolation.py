@@ -517,6 +517,57 @@ class RealJailWorktreeTests(unittest.TestCase):
         round_.prune(root)
 
 
+@unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("/usr/bin/bwrap"),
+                     "needs the real bubblewrap")
+class RealJailRepositoryTests(unittest.TestCase):
+    """A shell in the jail of a seat with scope = "repo", with no model in it."""
+
+    def setUp(self):
+        self.box = Sandbox(self)
+        self.tree = self.box.root / "linked"
+        self.box.git("worktree", "add", "-q", "-b", "side", str(self.tree))
+
+    def shell(self, script, project, tier="enforced", **options):
+        work = self.box.root / f"work-{tier}"
+        work.mkdir(exist_ok=True)
+        launched = isolation.get(tier).wrap(
+            ["bash", "-c", script], harness=harnesses.get("claude"),
+            seat_home=self.box.root / f"seat-{tier}", workspace=work, project_root=project,
+            repo_ro=True, start_in=project, **options)
+        done = subprocess.run(launched.argv, env=launched.env, cwd=launched.cwd,
+                              capture_output=True, text=True, timeout=60)
+        return done, launched.attestation
+
+    def test_a_linked_worktree_has_its_history(self):
+        """Its .git is a file naming a directory of the main checkout, which
+        the jail did not bind, so every git command failed."""
+        (self.tree / "app.py").write_text("uncommitted\n")
+        for tier in ("enforced", "private-home"):
+            with self.subTest(tier=tier):
+                done, got = self.shell(
+                    "set -e; git log --format=%s; git show --stat HEAD; git diff; "
+                    "git status --short; git branch --show-current", self.tree, tier)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("Initial commit", done.stdout)
+                self.assertIn("docs.md |", done.stdout)
+                self.assertIn("+uncommitted", done.stdout)
+                self.assertTrue(done.stdout.endswith("side\n"), done.stdout)
+        done, got = self.shell("true", self.tree)
+        self.assertEqual(got["repository_git_dirs"], [str(self.box.project / ".git")])
+
+    def test_the_main_checkout_stays_out_of_reach_and_its_git_read_only(self):
+        done, _ = self.shell(f"ls -A {self.box.project}; git tag seat-was-here", self.tree)
+        self.assertEqual(done.stdout.split(), [".git"], "none of the main checkout's files")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Read-only file system", done.stderr)
+        self.assertEqual(self.box.git("tag"), "")
+
+    def test_an_ordinary_checkout_needs_no_extra_bind(self):
+        done, got = self.shell("git log --format=%s", self.box.project)
+        self.assertIn("Initial commit", done.stdout, done.stderr)
+        self.assertEqual(got["repository_git_dirs"], [])
+
+
 # Captured before any Sandbox replaces them: the one test that dials the
 # operator's real bus needs the real address back.
 HOST_BUS = {k: os.environ[k] for k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
@@ -638,7 +689,7 @@ class JailInvariantTests(unittest.TestCase):
     jail follows; these keep it true here.
     """
 
-    LABELS = ("J1", "J2", "J3", "J4", "J5", "J6")
+    LABELS = ("J1", "J2", "J3", "J4", "J5", "J6", "J7")
 
     def setUp(self):
         self.box = Sandbox(self, fake_bwrap=True)
@@ -772,6 +823,18 @@ class JailInvariantTests(unittest.TestCase):
              patch.object(bwrap.shutil, "which", side_effect=which):
             with self.assertRaisesRegex(ValueError, "xdg-dbus-proxy"):
                 isolation.resolve("enforced", harnesses.get("agy"))
+
+    def test_j7(self):
+        _, _, launched = self.wrap()
+        self.assertEqual(launched.attestation["repository_git_dirs"], [])
+        main = self.box.project
+        self.box.git("worktree", "add", "-q", "--detach", str(self.box.root / "linked"))
+        self.box.project = self.box.root / "linked"
+        _, _, launched = self.wrap()
+        joined = " ".join(launched.argv)
+        self.assertIn(f"--ro-bind {self.box.project} {self.box.project} "
+                      f"--ro-bind {main}/.git {main}/.git", joined)
+        self.assertNotIn(f"--ro-bind {main} ", joined)
 
 
 class PlatformTests(unittest.TestCase):

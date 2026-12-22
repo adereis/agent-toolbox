@@ -194,15 +194,19 @@ The jail's invariants, each asserted by the test of the same label in
   proxied bus this launch used.
 - **J6 refusal.** A jail that cannot be built as specified is refused by
   name (a missing required tree, a missing proxy), never built weaker.
+- **J7 repository.** A `repo` seat gets the checkout read-only at its own
+  path, and with it the git directories that lie outside it: a linked
+  worktree's `.git` is a file pointing into the main checkout's `.git`,
+  which is bound read-only while that checkout's files stay absent.
 
 quirework's `providers/blind.py` is the same jail. A change to one of
 these invariants belongs in both, even while the code stays duplicated.
 quirework has no `full` context, so J2's overlay clause has no
-counterpart there. It holds its seats to the same trust model as the
-next paragraph sets out: behaviour after a turn is a warning, the
-session bus is a fact of the launch, and the web is closed only where an
-independent opinion needs it, as for its blind readers. A change to that
-model belongs in both as well.
+counterpart there, and J7 has not been carried to it. It holds its seats
+to the same trust model as the next paragraph sets out: behaviour after a
+turn is a warning, the session bus is a fact of the launch, and the web is
+closed only where an independent opinion needs it, as for its blind
+readers. A change to that model belongs in both as well.
 
 Seats are trusted as much as the operator's own session. Isolation exists
 for two reasons only: to keep an opinion independent of the caller's
