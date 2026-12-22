@@ -21,6 +21,7 @@ annotated template is `templates/panel.toml`.
 | `dirs` | `[]` | trusted seats only: directories, absolute or relative to the project, that the seat works in; named in its assignment, `--add-dir` for Claude and agy, writable roots for Codex under `tools = "write"`; each must exist |
 | `hide` | `[]` | seat default: files and directories of the repository a jailed `repo` seat sees empty, relative to the project; each must exist; a tracked one stays readable in git history unless `.git` is hidden too, and the receipt warns; refused outside the jail |
 | `ignored` | `false` under `blind`, else `true` | seat default: whether a jailed `repo` seat sees the files git ignores |
+| `min_quota` | none | seat default: the percent (1 to 99) of every quota window that must be exceeded for a turn to start; at or below it the turn is held as a quota stop before any model is called; codex and agy only, and a claude receipt warns that it was not checked; a config file may set it |
 | `web` | `true` | seat default: web search and fetch; `false` closes them (`prepare --no-web`); a seat with `tools = "none"` has none |
 | `images` | `false` | seat default: image generation (agy, codex; Claude has none unless an MCP server of the operator's makes images under `context = "full"`) (`prepare --images`) |
 | `visibility` | `board` | seat default: `board` or `blind` (never reads the board, so its position stays independent; read attributed except in a fanout); matters from round 2 |
@@ -105,6 +106,7 @@ records/<seat>/rNNN/attempts/NN/       a quota-stopped attempt, archived whole
 attestation and the names (never the values) of the environment
 variables the seat received. `receipt.json` records what actually ran:
 session id, served model against the requested one, usage, tool calls,
-compaction markers, quota classification, `materials` (which staged
+compaction markers, quota classification, `quota_left` (codex and agy:
+what each window had left before the turn), `materials` (which staged
 files its tool calls opened, over every turn so far), `access` (what the seat was
 given beyond the defaults) and warnings.

@@ -276,7 +276,10 @@ a feature's value whether or not the feature exists.
 
 A harness whose stream does not name what it loaded proves it in
 `preflight`, which runs inside the seat's own wrapper before the turn.
-Codex's asks its app server for the seat's MCP inventory. Below
+Codex's asks its app server for the seat's MCP inventory. Each also reads
+what the account has left from the same exchange (`quota_left`), which
+`min_quota` is held against in `quota.below`; a check that would need a
+model call or a second login does not belong there. Below
 `context = "full"`, any server refuses the turn, and so does an inventory that cannot be read.
 The app-server protocol is experimental. When a release breaks the reader,
 fix the reader; never let the seat run unchecked. The app server cannot

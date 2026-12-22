@@ -14,12 +14,16 @@ Ported from quirework's `providers/quota.py`. Two shapes, two recoveries:
     banked in the session and the only recovery that keeps it is to resume
     that session with a task-free continuation note.
 
+A seat may also be held before its turn (`below`), when its harness reads
+the account's remaining quota on the way in and the caller set a floor.
+
 A transport fault is neither: returning None is the safe answer, because
 resubmitting an ambiguous turn can duplicate work that actually happened.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -39,6 +43,33 @@ CONTINUATION = (
     "Continue from where you were. Re-read what you have already written, "
     "do not redo work you have already completed, do not start over, and "
     "finish the task you were given.")
+
+
+def window(name, left_percent, resets_at):
+    """One row of a quota reading; ValueError for a number that is not one."""
+    left = float(left_percent)
+    if not math.isfinite(left):
+        raise ValueError(f"not a percent: {left_percent!r}")
+    known = isinstance(resets_at, (int, float)) and math.isfinite(resets_at)
+    return {"window": name, "left_percent": max(0, int(left) if left.is_integer() else left),
+            "resets_at": int(resets_at) if known else None}
+
+
+def below(left, floor):
+    """The hold a caller's floor asks for, in the shape `classify` returns, or None.
+
+    ``left`` is what the harness read before the turn: rows of ``window``,
+    ``left_percent`` and ``resets_at``. Nothing ran, so it is a refusal; of
+    several windows at the floor, the last to reset is the one to wait for.
+    """
+    low = [row for row in left or [] if floor is not None and row["left_percent"] <= floor]
+    if not low:
+        return None
+    row = max(low, key=lambda r: r["resets_at"] or 0)
+    return dict(phase="refused", scope=row["window"], resets_at=row["resets_at"],
+                detail=f"{row['left_percent']:g}% of the {row['window']} window is left, and "
+                       f"min_quota = {floor} holds the turn; no model was called",
+                output_tokens=0, session_id=None)
 
 
 def continuation(note=None):

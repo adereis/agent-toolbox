@@ -101,7 +101,7 @@ The seat is `HARNESS` or `HARNESS/FAMILY`: `codex/sol`, `codex/terra`,
 `claude/opus`, `agy/neon`, `agy/carbon`. Its persona defaults to `consultant`,
 which answers plainly and says when it thinks the question is wrong.
 `--persona`, `--tools none|read|write`, `--file PATH`, `--out PATH`,
-`--no-web`, `--images`, `--hide PATH`, `--ignored`, `--trusted`,
+`--no-web`, `--images`, `--hide PATH`, `--ignored`, `--min-quota`, `--trusted`,
 `--dir DIR` and `--effort` set the seat for the conversation. `--trusted` runs it on the host as you,
 unsandboxed, with your logins and files, and `--dir` names a directory it
 works in (see "Trusted seats"). `--file` stages input files under `materials/` (so an ask can
@@ -619,6 +619,7 @@ The abilities and the escape hatches:
 | plan, seat, config file, `prepare --trusted`, `ask --trusted` | `trusted = true` | run on the host as you, under tier `none` (see "Trusted seats") |
 | plan, seat, `ask --hide` | `hide = ["path", ...]` | files and directories of the repository a jailed seat sees empty |
 | plan, seat, `ask --ignored` / `--no-ignored` | `ignored = true` | whether a jailed seat sees the files git ignores (default: not under `blind`) |
+| plan, seat, config file, `ask --min-quota` | `min_quota = 10` | hold a codex or agy turn before it starts when a quota window has this percent or less left |
 | plan, seat, `ask --dir` | `dirs = ["/path", ...]` | directories a trusted seat works in, writable with `tools = "write"` |
 
 A seat that uses something it was not given (an MCP call below `full`, a
@@ -685,6 +686,15 @@ delivers the same prompt again; an interrupted stop (the model ran) resumes
 the session with a task-free continuation note. The stopped attempt is
 archived beside the new one, so the round reads as two submissions rather
 than one that changed its mind.
+
+`min_quota = 10` (`ask --min-quota 10`) holds a turn the same way before it
+starts, when any window of the account has 10% or less left, so a long turn
+is not cut in the middle. Codex and agy already ask their account something
+before every turn, and the same answer carries the number; the receipt
+records it as `quota_left` whether or not a floor is set. Claude Code gives
+no such reading, so a Claude seat runs and its receipt says the floor was
+not checked. `continue` on a turn held this way runs it whatever is left,
+because asking again is your decision to spend.
 
 ## Rounds, phases and clones
 

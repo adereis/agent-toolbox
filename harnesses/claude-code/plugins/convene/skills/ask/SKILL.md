@@ -156,6 +156,9 @@ Options go before or after the seat:
   and `--no-ignored` hides it under another context. Use `--hide` for a
   tracked folder of earlier verdicts, with `--hide .git` when the seat has
   a shell and must not find them in history either.
+- `--min-quota PERCENT` holds the turn (exit 3) before any model is
+  called when a quota window has that little left. Codex and agy only; a
+  Claude seat runs and its receipt says the floor was not checked.
 - `--effort LEVEL` passes the harness's own effort level.
 
 ## Delegating a coding task

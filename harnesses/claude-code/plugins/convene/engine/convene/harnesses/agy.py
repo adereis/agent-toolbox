@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 from convene import quota
@@ -211,7 +212,8 @@ class Antigravity(Harness):
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {"login": f"unconfirmed: `agy usage` did not finish in the seat ({exc})"}
         if result.returncode == 0:
-            return {"login": "confirmed in the seat (`agy usage` read the account)"}
+            return {"login": "confirmed in the seat (`agy usage` read the account)",
+                    "quota_left": self._quota_left(result.stdout, seat["model"])}
         out = (result.stdout or "") + (result.stderr or "")
         said = first_line(out)
         if re.search(r"sign in|log in|authenticat|not logged", out, re.I):
@@ -225,6 +227,26 @@ class Antigravity(Harness):
                 "compares a jailed turn with an unjailed one")
         return {"login": f"unconfirmed: `agy usage` exited {result.returncode} in the seat"
                          + (f": {said}" if said else "")}
+
+    def _quota_left(self, said, model):
+        """The rows of `agy usage` for the model's own quota group.
+
+        Tab-separated: the group, `Weekly Limit Remaining`, `59%` and, once
+        some is used, the reset as an ISO time. Gemini models share one
+        group and the other vendors' models another.
+        """
+        out = []
+        for line in said.splitlines():
+            cells = line.split("\t")
+            left = re.fullmatch(r"(\d+(?:\.\d+)?)%", cells[2].strip()) if len(cells) > 2 else None
+            if left and cells[0].startswith("Gemini") == model.startswith("gemini"):
+                try:
+                    resets = int(datetime.fromisoformat(cells[3].strip()).timestamp())
+                except (IndexError, ValueError, OverflowError):
+                    resets = None
+                name = cells[1].strip().removesuffix(" Limit Remaining").lower()
+                out.append(quota.window({"five hour": "5-hour"}.get(name, name), left[1], resets))
+        return out
 
     def stage_credentials(self, home, real_home):
         raise RuntimeError("agy has no private-home tier: nothing relocates ~/.gemini; use "

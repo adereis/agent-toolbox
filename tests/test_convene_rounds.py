@@ -1,6 +1,7 @@
 """Multi-round runs: boards between rounds, phases, deliverables, worktrees,
 quota continuation, budgets, convergence, cold joins and pruning."""
 
+import json
 import os
 import subprocess
 import unittest
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 from convene_support import Sandbox, environment_of
 
-from convene import board, plan, platform, round as round_, runs, workspace
+from convene import board, harnesses, plan, platform, round as round_, runs, workspace
 from convene.cli import main
 from convene.storage import digest, read, trail, write
 
@@ -396,6 +397,67 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(outcome["posted"], ["a", "b"])
         played, why = round_.run(root)
         self.assertEqual(([n for n, _ in played], why), ([2], "done"))
+
+    def test_min_quota_holds_a_turn_before_any_model_is_called(self):
+        seat = {"id": "b", "persona": "quinn-t-shun", "harness": "codex", "model": "gpt-5.5",
+                "effort": "low", "min_quota": 10, "env": ["CONVENE_STUB_USED"]}
+        root, _ = self.prepare(rounds=1, seats=[seat])
+        with patch.dict(os.environ, CONVENE_STUB_USED="90"):
+            self.assertEqual(round_.run(root)[1], "held on b")
+        self.assertEqual(self.box.calls("b", "codex"), [], "no turn ran")
+        got = self.receipt(root, "b", 1)
+        self.assertEqual((got["status"], got["quota_stop"], got["quota_scope"], got["quota_resets_at"]),
+                         ("quota", "refused", "5-hour", 1900000000))
+        self.assertEqual(got["error"], "provider quota: 10% of the 5-hour window is left, and "
+                                       "min_quota = 10 holds the turn; no model was called")
+        self.assertEqual([r["left_percent"] for r in got["quota_left"]], [10, 50])
+        with patch.dict(os.environ, CONVENE_STUB_USED="90"):
+            self.assertEqual(round_.continue_seat(root, 1, "b"), "answered",
+                             "asking again is the operator's decision to spend")
+        self.assertEqual(len(self.box.calls("b", "codex")), 1)
+
+    def test_min_quota_lets_a_turn_with_enough_left_run(self):
+        root, _ = self.prepare(rounds=1, seats=[
+            {"id": "b", "persona": "quinn-t-shun", "harness": "codex", "model": "gpt-5.5",
+             "effort": "low", "min_quota": 10},
+            {"id": "g", "persona": "archie-tecture", "harness": "agy",
+             "model": "flash", "effort": "low", "tools": "write", "context": "full",
+             "min_quota": 39},
+            {"id": "a", "persona": "archie-tecture", "min_quota": 10}])
+        self.assertEqual(round_.run(root)[1], "done")
+        self.assertEqual(self.receipt(root, "g", 1)["quota_left"],
+                         [{"window": "weekly", "left_percent": 40.0, "resets_at": 1767830400}])
+        said = {s: [w for w in self.receipt(root, s, 1)["warnings"] if "min_quota" in w]
+                for s in "abg"}
+        self.assertEqual((said["b"], said["g"]), ([], []))
+        self.assertEqual(said["a"], ["min_quota not checked: claude gave no reading of the "
+                                     "quota left before the turn"])
+
+    def test_a_malformed_quota_reading_never_stops_a_turn(self):
+        limits = lambda used, **more: {"rateLimits": {"primary": {  # noqa: E731
+            "usedPercent": used, "windowDurationMins": 300, **more}}}
+        for reply in (limits("many"), limits([1]), limits(float("nan")), {"rateLimits": [1]}, [1], "x",
+                      limits(5, windowDurationMins=[3]), {"rateLimitsByLimitId": "codex"}):
+            with self.subTest(reply=reply), patch.dict(
+                    os.environ, CONVENE_STUB_LIMITS=json.dumps(reply)):
+                root, _ = self.prepare(rounds=1, seats=[
+                    {"id": "b", "persona": "quinn-t-shun", "harness": "codex", "model": "gpt-5.5",
+                     "effort": "low", "env": ["CONVENE_STUB_LIMITS"]}])
+                self.assertEqual(round_.run(root)[1], "done")
+                got = self.receipt(root, "b", 1)
+                self.assertEqual((got["status"], got["quota_left"]), ("answered", []))
+        agy = harnesses.get("agy")
+        row = "Gemini Models\tWeekly Limit Remaining\t{}\t{}\n".format
+        for said in (row("1.2.3%", ""), row("..%", ""), row("%", ""), "Gemini Models\t\n", ""):
+            self.assertEqual(agy._quota_left(said, "gemini-4-neon-low"), [])
+        self.assertEqual(agy._quota_left(row("12.5%", "soon"), "gemini-4-neon-low"),
+                         [{"window": "weekly", "left_percent": 12.5, "resets_at": None}])
+
+    def test_min_quota_is_a_percent(self):
+        for value in (0, 100, True, "10"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "from 1 to 99"):
+                self.prepare(rounds=1, seats=[{"id": "a", "persona": "archie-tecture",
+                                               "min_quota": value}])
 
     def test_interrupted_quota_resumes_the_same_session(self):
         root, _ = self.prepare(rounds=1, seats=[{"id": "a", "persona": "archie-tecture"},

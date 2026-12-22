@@ -34,7 +34,8 @@ VISIBILITY = ("board", "blind", "sealed")
 SCOPES = ("none", "repo", "clone")
 COMPACTION = ("forbid", "allow")
 SEAT_FIELDS = ("harness", "model", "effort", "tools", "visibility", "scope",
-               "compaction", "web", "images", "context", "trusted", "dirs", "hide", "ignored")
+               "compaction", "web", "images", "context", "trusted", "dirs", "hide", "ignored",
+               "min_quota")
 # Fields of earlier versions, refused by name with what replaced them.
 RETIRED = {
     "workspace": "`workspace` is now `scope`: \"none\", \"repo\" (was \"repo-ro\") or "
@@ -57,7 +58,7 @@ DEFAULTS = {"harness": "claude", "model": None, "effort": "high", "tools": "read
             "isolation": "strongest", "visibility": "board", "scope": "none",
             "compaction": "forbid", "rounds": 1, "jobs": None, "per_harness": 2,
             "post_length": 400, **harnesses.ABILITIES, "context": None,
-            "trusted": False, "dirs": [], "hide": [], "ignored": None,
+            "trusted": False, "dirs": [], "hide": [], "ignored": None, "min_quota": None,
             "claude_args": [], "codex_args": [], "agy_args": [], "env": []}
 # What this version of the engine runs. Later phases lift these; until then
 # a plan asking for more is refused by name rather than run partially.
@@ -331,6 +332,11 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
     for ability in (*harnesses.ABILITIES, "trusted"):
         if not isinstance(seat[ability], bool):
             raise ValueError(f"seat {seat['id']!r}: {ability} must be true or false")
+    floor = seat["min_quota"]
+    if floor is not None and (isinstance(floor, bool) or not isinstance(floor, int)
+                              or not 0 < floor < 100):
+        raise ValueError(f"seat {seat['id']!r}: min_quota is the percent of a quota window that "
+                         "must be left for a turn to start, from 1 to 99")
     seat["dirs"] = _dirs(seat, project_root)
     if seat["context"] not in harnesses.CONTEXTS:
         given = "has none" if seat["context"] is None else f"has {seat['context']!r}"

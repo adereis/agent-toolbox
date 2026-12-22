@@ -74,6 +74,14 @@ if args[:1] == ["app-server"]:
             more = str(at + 1) if at + 1 < len(pages) else None
             print(json.dumps({"id": asked["id"], "result": {"data": pages[at], "nextCursor": more}}),
                   flush=True)
+        elif asked.get("method") == "account/rateLimits/read":
+            used = int(os.environ.get("CONVENE_STUB_USED") or 22)
+            shaped = os.environ.get("CONVENE_STUB_LIMITS")
+            print(json.dumps({"id": asked["id"], "result": json.loads(shaped) if shaped else {
+                "rateLimits": {
+                "primary": {"usedPercent": used, "windowDurationMins": 300, "resetsAt": 1900000000},
+                "secondary": {"usedPercent": 50, "windowDurationMins": 10080,
+                              "resetsAt": 1900500000}}}}), flush=True)
     sys.exit(0)
 
 home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")

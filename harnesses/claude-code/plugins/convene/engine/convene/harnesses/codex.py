@@ -118,13 +118,55 @@ def _succeeded(output):
     return not codes or 0 in codes
 
 
-def mcp_inventory(argv, *, env, cwd, pass_fds=(), timeout=INVENTORY_SECONDS):
+def _ask(proc, number, method, params=None):
+    """One JSON-RPC exchange with the app server; None when it said nothing."""
+    message = {"method": method}
+    if number is not None:
+        message |= {"id": number, "params": params or {}}
+    proc.stdin.write((json.dumps(message) + "\n").encode())
+    proc.stdin.flush()
+    if number is None:
+        return None
+    for line in proc.stdout:
+        try:
+            reply = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(reply, dict) and reply.get("id") == number:
+            return reply
+    return None
+
+
+def _quota_left(proc):
+    """What the account has left, from the server already running; [] if it will not say."""
+    try:
+        return _windows(_ask(proc, 50, "account/rateLimits/read"))
+    except (OSError, AttributeError, TypeError, ValueError):
+        # The protocol is experimental and most seats set no floor, so a
+        # reply of another shape is no reading, never a refused turn.
+        return []
+
+
+def _windows(reply):
+    result = (reply or {}).get("result") or {}
+    limits = (result.get("rateLimitsByLimitId") or {}).get("codex") or result.get("rateLimits") or {}
+    out = []
+    for window in (limits.get("primary"), limits.get("secondary")):
+        if window and window.get("usedPercent") is not None:
+            minutes = window.get("windowDurationMins") or 0
+            out.append(quota.window({300: "5-hour", 10080: "weekly"}.get(minutes, f"{minutes}-minute"),
+                                    100 - window["usedPercent"], window.get("resetsAt")))
+    return out
+
+
+def mcp_inventory(argv, *, env, cwd, pass_fds=(), timeout=INVENTORY_SECONDS, quota_left=None):
     """The MCP servers `codex app-server` lists, as ``({name: tool count}, "")``.
 
     ``(None, why)`` when the inventory could not be read. The protocol is
     marked experimental, so a release that changes it leaves the inventory
     unreadable rather than empty. Every page is read, so a long list is never
-    taken for its first page.
+    taken for its first page. ``quota_left``, a list, is filled with the
+    account's remaining quota, which never decides whether the turn runs here.
     """
     with tempfile.TemporaryFile() as err:
         try:
@@ -138,6 +180,8 @@ def mcp_inventory(argv, *, env, cwd, pass_fds=(), timeout=INVENTORY_SECONDS):
         servers = {}
         try:
             why = _list_servers(proc, servers)
+            if not why and quota_left is not None:
+                quota_left += _quota_left(proc)
         except OSError as exc:
             why = f"codex app-server stopped answering ({exc})"
         finally:
@@ -162,33 +206,16 @@ def mcp_inventory(argv, *, env, cwd, pass_fds=(), timeout=INVENTORY_SECONDS):
 
 def _list_servers(proc, servers):
     """Speak the app server's JSON-RPC over stdio; return why it failed, or ""."""
-    def ask(number, method, params=None):
-        message = {"method": method}
-        if number is not None:
-            message |= {"id": number, "params": params or {}}
-        proc.stdin.write((json.dumps(message) + "\n").encode())
-        proc.stdin.flush()
-        if number is None:
-            return None
-        for line in proc.stdout:
-            try:
-                reply = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(reply, dict) and reply.get("id") == number:
-                return reply
-        return None
-
     hello = {"clientInfo": {"name": "convene", "version": "1"}}
-    if (ask(1, "initialize", hello) or {}).get("result") is None:
+    if (_ask(proc, 1, "initialize", hello) or {}).get("result") is None:
         return "codex app-server did not initialize"
-    ask(None, "initialized")
+    _ask(proc, None, "initialized")
     cursor = None
     # The bound guards against a server that never stops paging; no real
     # inventory comes near it.
     for number in range(2, 50):
-        reply = ask(number, "mcpServerStatus/list",
-                    {"detail": "toolsAndAuthOnly", "cursor": cursor}) or {}
+        reply = _ask(proc, number, "mcpServerStatus/list",
+                     {"detail": "toolsAndAuthOnly", "cursor": cursor}) or {}
         page = reply.get("result")
         if not isinstance(page, dict):
             return "codex app-server listed no MCP inventory: " + (
@@ -436,6 +463,7 @@ class Codex(Harness):
         """
         wrapper = launched.argv[: len(launched.argv) - len(argv)]
         command = [*wrapper, "codex", "app-server", *settings(argv)]
+        left = []
         with tempfile.TemporaryDirectory(prefix="convene-codex-home.") as view:
             env = dict(launched.env)
             if ("--ignore-user-config" in argv and not wrapper
@@ -443,8 +471,8 @@ class Codex(Harness):
                 without_user_config(home, view)
                 env[self.home_variable] = view
             servers, why = mcp_inventory(command, env=env, cwd=launched.cwd,
-                                         pass_fds=launched.pass_fds)
-        out = {"mcp_servers": servers}
+                                         pass_fds=launched.pass_fds, quota_left=left)
+        out = {"mcp_servers": servers, "quota_left": left}
         held = ", ".join(f"{name} ({count} tools)" for name, count in sorted((servers or {}).items()))
         if opened(seat, "mcp"):
             out["warnings"] = [f"MCP inventory unread: {why}"] if servers is None else []

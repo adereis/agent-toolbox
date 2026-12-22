@@ -267,7 +267,7 @@ def run_seat(root, plan, seat, n, *, timeout=None):
     cold = n > first and not resume
     mode = "resume" if resume else "start"
     return launch(root, plan, seat, n, turn_prompt(root, plan, seat, n, cold=cold), mode, resume,
-                  timeout=timeout)
+                  timeout=timeout, min_quota=seat.get("min_quota"))
 
 
 def starting_point(plan, seat, work):
@@ -296,8 +296,34 @@ def where_you_are(seat, place):
             f"is inside it, as in {place.workspace}/materials/.\n\n")
 
 
-def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
-    """Run one turn and bank what it produced, however it ended."""
+def _play(launched, payload, record, timeout, started):
+    """Run the wrapped CLI to its end; returns (exit code, whether it timed out).
+
+    ``started`` is called with the process once it runs.
+    """
+    with (record / "events.jsonl").open("xb") as out, (record / "stderr.log").open("xb") as err:
+        try:
+            proc = subprocess.Popen(launched.argv, stdin=subprocess.PIPE, stdout=out,
+                                    stderr=err, cwd=launched.cwd, env=launched.env,
+                                    start_new_session=True, pass_fds=launched.pass_fds)
+        finally:
+            launched.release()
+        started(proc)
+        try:
+            proc.communicate(payload, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _terminate(proc)
+            proc.communicate()
+            return proc.returncode, True
+    return proc.returncode, False
+
+
+def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None, min_quota=None):
+    """Run one turn and bank what it produced, however it ended.
+
+    ``min_quota`` holds the turn before it starts when the harness reads
+    that little left, in the shape of a provider's own refusal.
+    """
     root, name = Path(root), seat["id"]
     if mode not in ("start", "resume"):
         # A fork continues another session's history, so it must pin to the
@@ -344,35 +370,29 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         "harness_version": harness.version(), "session_marks": marks,
     })
     event(root, round=n, seat=name, event="launching", mode=mode, tier=seat["isolation"])
-    timed_out = False
+    timed_out, code = False, None
     try:
         # Inside the try, so a refused seat still has its tier's staging
         # undone; before the clock, because no turn has started yet.
         checked = harness.preflight(seat, argv, launched, home)
+        held = quota.below(checked.get("quota_left"), min_quota)
         started = time.time()
-        with (record / "events.jsonl").open("xb") as out, (record / "stderr.log").open("xb") as err:
-            try:
-                proc = subprocess.Popen(launched.argv, stdin=subprocess.PIPE, stdout=out,
-                                        stderr=err, cwd=launched.cwd, env=launched.env,
-                                        start_new_session=True, pass_fds=launched.pass_fds)
-            finally:
-                launched.release()
-            event(root, round=n, seat=name, event="running", pid=proc.pid,
-                  process_identity=platform.process_identity(proc.pid))
-            try:
-                proc.communicate(payload, timeout=timeout)
-            except subprocess.TimeoutExpired:
-                _terminate(proc)
-                proc.communicate()
-                timed_out = True
+        if held:
+            launched.release()
+        else:
+            code, timed_out = _play(launched, payload, record, timeout, lambda proc: event(
+                root, round=n, seat=name, event="running", pid=proc.pid,
+                process_identity=platform.process_identity(proc.pid)))
     finally:
         finish = getattr(tier, "finish", None)
         if finish:
             finish(harness, seat_home)
-    code, seconds = proc.returncode, round(time.time() - started, 2)
+    seconds = round(time.time() - started, 2)
     event(root, round=n, seat=name, event="exited", code=code, seconds=seconds,
           timed_out=timed_out)
     try:
+        if held:
+            raise RuntimeError(held["detail"])
         got = harness.receipt(seat, record, home, expected_session=session_id)
         status, detail = "answered", None
     except (RuntimeError, ValueError, OSError, KeyError) as exc:
@@ -383,7 +403,7 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     compacted = observe.compaction(record / "events.jsonl")
     for path in got.get("native_transcripts", []):
         compacted += observe.compaction(Path(path))
-    stop = harness.classify_stop(record) if status == "failed" else None
+    stop = (held or harness.classify_stop(record)) if status == "failed" else None
     if stop:
         status = "quota"
         # The quota, not the receipt it cut short, ended the turn. Its own
@@ -423,6 +443,9 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     if later and not launched.attestation.get("enforced"):
         warnings.append("staged reading is advisory: nothing stopped the seat from opening the "
                         "files held back for its later rounds")
+    if min_quota is not None and not checked.get("quota_left"):
+        warnings.append(f"min_quota not checked: {seat['harness']} gave no reading of the quota "
+                        "left before the turn")
     if not intact:
         warnings.append("the seat's materials changed during the turn")
     hidden = [str(p.relative_to(plan["project_root"])) for p in withheld["named"]]
@@ -454,7 +477,7 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         "timed_out": timed_out,
         "error": detail, "isolation": launched.attestation, "compaction_markers": compacted,
         "compaction_observed": bool(compacted), "quota_stop": stop["phase"] if stop else None,
-        "quota_scope": stop.get("scope") if stop else None,
+        "quota_scope": stop.get("scope") if stop else None, "quota_held": held,
         "quota_resets_at": stop.get("resets_at") if stop else None,
         "inputs_intact": intact, "materials": materials, "context": seat["context"], "warnings": warnings,
         "access": access,
@@ -494,7 +517,9 @@ def continue_seat(root, n, name, *, timeout=None):
 
     Refused: nothing ran, so the native session is rewound to the mark taken
     before submission and the identical prompt is delivered again. With no
-    session yet, it is simply launched again. Interrupted: the session holds
+    session yet, it is simply launched again. A turn `min_quota` held is the
+    same case, and is not measured against the floor a second time: asking
+    for it now is the operator's decision to spend. Interrupted: the session holds
     the reasoning, so it is resumed with a task-free continuation note. Any
     other failure is refused here: a crash or a timeout looks identical at
     the command line, and re-running one can duplicate work that happened.
@@ -530,7 +555,8 @@ def _continue_seat(root, plan, seat, n, name, *, timeout=None):
         raise RuntimeError(f"round {n} is published without {name}, so its board is fixed; a "
                            "retaken turn could never join it. Play the next round instead")
     harness = harnesses.get(seat["harness"])
-    stop = harness.classify_stop(record)
+    receipt = read(record / "receipt.json") if (record / "receipt.json").exists() else {}
+    stop = receipt.get("quota_held") or harness.classify_stop(record)
     if not stop:
         raise RuntimeError(f"{name} does not carry a provider quota stop in round {n}; "
                            "diagnose the failure rather than taking the turn again")

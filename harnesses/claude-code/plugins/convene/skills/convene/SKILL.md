@@ -89,7 +89,9 @@ operator may be any of them.
    Tell the user which seat and the reset time. When it resets,
    `convene continue NAME SEAT`, then `convene promote NAME N`, then
    `convene run NAME` for the rest. `promote NAME N --absent` gives up
-   on the stopped seat instead, and says so on the board. A note the
+   on the stopped seat instead, and says so on the board. A seat's
+   `min_quota` holds its turn the same way, before it starts, and its
+   error says so. A note the
    room should read before round N goes in `chair/rNNN.md`. The last
    line of the output names this same next command, computed from the
    run's own state; report it, and run it only when asked.

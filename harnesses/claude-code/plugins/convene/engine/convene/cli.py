@@ -265,6 +265,9 @@ def main(argv=None):
                    help="required for a new ask: what the seat knows besides the question "
                         "(blind, project, full); see the description above")
     p.add_argument("--grant", action="append", default=[], help=argparse.SUPPRESS)
+    p.add_argument("--min-quota", type=int, default=None, metavar="PERCENT",
+                   help="hold the turn, before any model is called, when a quota window has "
+                        "this much or less left (codex, agy)")
     p.add_argument("--effort", default=None, help="the harness's own effort level (default: high)")
     p.add_argument("--name", default=None, help="run name (default: date-ask-question)")
     p.add_argument("--timeout", type=float, default=None, help="seconds for the turn")
@@ -473,9 +476,9 @@ def _ask(args, project):
     if args.to:
         if len(args.words) != 1:
             raise ValueError("--to takes the follow-up alone: convene ask --to RUN \"FOLLOW-UP\"")
-        for flag in ("persona", "tools", "effort", "name"):
+        for flag in ("persona", "tools", "effort", "name", "min_quota"):
             if getattr(args, flag) is not None:
-                raise ValueError(f"--{flag} is fixed when an ask starts; a follow-up keeps it")
+                raise ValueError(f"--{flag.replace('_', '-')} is fixed when an ask starts; a follow-up keeps it")
         if (args.no_repo or args.clone or args.file or args.no_web or args.images
                 or args.context or args.trusted or args.dirs or args.hide
                 or args.ignored is not None):
@@ -502,9 +505,10 @@ def _ask(args, project):
                           web=False if args.no_web else None,
                           images=True if args.images else None,
                           scope="none" if args.no_repo else "clone" if args.clone else None,
-                          effort=args.effort, trusted=True if args.trusted else None,
-                          dirs=args.dirs, hide=args.hide, ignored=args.ignored, files=args.file, out=args.out, name=args.name,
-                          timeout=args.timeout)
+                          effort=args.effort, min_quota=args.min_quota,
+                          trusted=True if args.trusted else None,
+                          dirs=args.dirs, hide=args.hide, ignored=args.ignored, files=args.file,
+                          out=args.out, name=args.name, timeout=args.timeout)
         n = 1
     data = ask_.result(root, n, out=args.out)
     print(json.dumps(data, indent=2) if args.json else ask_.render(data))

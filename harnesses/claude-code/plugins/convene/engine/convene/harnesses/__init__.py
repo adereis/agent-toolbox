@@ -312,7 +312,9 @@ class Harness:
         Runs inside the seat's own wrapper (`launched`), after the tier has
         staged it and before the model is called, so a door the flags failed
         to close is refused without spending the turn. A `warnings` list in
-        the result joins the receipt's. A harness whose own stream proves
+        the result joins the receipt's, and a `quota_left` list (rows of
+        `window`, `left_percent`, `resets_at` in epoch seconds) is what
+        `min_quota` is held against. A harness whose own stream proves
         what it loaded, as Claude's init row does, needs nothing here.
         """
         return {}
