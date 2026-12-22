@@ -146,6 +146,22 @@ with open(os.path.join(directory, f"rollout-2026-09-21T00-00-00-{sid}.jsonl"), "
     if scenario == "compaction":
         handle.write(json.dumps({"type": "event_msg", "payload": {"type": "context_compacted"}}) + "\n")
 
+for number, command in enumerate(re.findall(r"\[\[run:(.+?)\]\]", prompt)):
+    # A model that runs code to reach the shell: only the rollout names the
+    # command, and its output says whether the script completed.
+    import subprocess
+    done = subprocess.run(command, shell=True, capture_output=True, text=True)
+    call = f"call_{len(prompt)}_{number}"
+    with open(os.path.join(directory, f"rollout-2026-09-21T00-00-00-{sid}.jsonl"), "a") as handle:
+        for payload in (
+                {"type": "custom_tool_call", "name": "exec", "call_id": call,
+                 "input": "text(await tools.exec_command(" + json.dumps({"cmd": command}) + "))"},
+                {"type": "custom_tool_call_output", "call_id": call, "output": [
+                    {"type": "input_text", "text": "Script completed\nOutput:\n"},
+                    {"type": "input_text", "text": json.dumps(
+                        {"exit_code": done.returncode, "output": done.stdout + done.stderr})}]}):
+            handle.write(json.dumps({"type": "response_item", "payload": payload}) + "\n")
+
 emit({"type": "thread.started", "thread_id": sid})
 # Codex 0.156 moved `tools.view_image` to a feature and warns about the old
 # key, as it does about any key it no longer reads, with an error item.

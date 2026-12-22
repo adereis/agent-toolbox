@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from convene import (board, harnesses, hostpaths, isolation, landing, observe, platform, quota,
-                     runs, seal, sessions, workspace)
+                     runs, seal, sessions, staging, workspace)
 from convene.storage import digest, event, hashes, lock, read, trail, write, write_text
 
 
@@ -52,8 +52,9 @@ def turn_prompt(root, plan, seat, n, *, cold=False):
                            deliverable=board.deliverable(plan, n, root),
                            task=seat["scope"] == "clone")
     first = next((r for r in range(1, n + 1) if name in board.acting(plan, r)), n)
+    alone = len(plan["seats"]) == 1
     if n == 1:
-        text = start + "\nNobody has posted yet. Post now."
+        text = start + ("\nPost now." if alone else "\nNobody has posted yet. Post now.")
     elif n == first and not cold:
         # The seat's first scheduled turn: a synthesizer, or a seat a phase
         # kept quiet until now. It has the assignment and, when it sees the
@@ -72,6 +73,8 @@ def turn_prompt(root, plan, seat, n, *, cold=False):
                 f"board/, beginning with board/round-{n - 1:03d}/digest.md, then post as the "
                 "others do. Answer your colleagues by name. You were expected earlier and could "
                 "not be reached, so nothing the room has said is a reply to you.")
+    elif alone:
+        text = "Your next turn. Post again, going on from what you have posted."
     elif seat["visibility"] != "board":
         text = "Post again. You do not see the others' posts; continue from your own."
     elif board.others_spoke(root, plan, name, n - 1):
@@ -99,6 +102,12 @@ def turn_prompt(root, plan, seat, n, *, cold=False):
     instruction = (phase.get("instruction") or "").strip()
     if instruction:
         text += " " + instruction
+    new = board.released(plan, name, n, since=1 if cold or n == first else n)
+    if new:
+        text += ("\n\nNew files for this turn, under materials/ in your working directory:\n\n"
+                 + staging.listing(new))
+        if staging.images(m["path"] for m in new):
+            text += "\n\n" + harnesses.get(seat["harness"]).image_text()
     note = board.chair_note(root, n)
     if note:
         text += f"\n\nFrom the chair, to everyone acting this round:\n\n{note}"
@@ -131,6 +140,63 @@ def _ask_prompt(root, start, n, *, cold, deliverable=None, task=False):
                 f"board/round-{n - 1:03d}/digest.md; read it, then answer the follow-up "
                 f"below.\n\nThe follow-up:\n\n{note}\n" + extra)
     return f"A follow-up from the same asker:\n\n{note}\n" + extra
+
+
+def release(root, plan, n):
+    """Copy the files a phase opening in round `n` holds into its seats' workspaces."""
+    for name in board.acting(plan, n):
+        for at, index, materials in board.releases(plan, name, n):
+            for item in materials if at == n else ():
+                target = runs.seat_work(root, plan, name) / "materials" / item["path"]
+                if not target.exists():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(runs.held_files(root, plan, index) / item["path"], target)
+            if at == n:
+                event(root, round=n, seat=name, event="released",
+                      files=[m["path"] for m in materials])
+
+
+def expected_inputs(plan, seat, n):
+    """The hashes of what a seat's `materials/` holds in round `n`."""
+    return {**seat["input_hashes"],
+            **{m["path"]: m["sha256"] for m in board.released(plan, seat["id"], n)}}
+
+
+def materials_opened(root, plan, seat, n, transcripts, workspace_path):
+    """Which materials the seat's tool calls opened by round `n`, and which not.
+
+    Read over every turn so far, a quota-stopped attempt included, because
+    the session remembers what it read then. Each turn is matched against
+    the files it had: a glob of round one names nothing released later. A
+    resumed session appends to one native file, so the marks taken before
+    each launch say which rows are whose. A stream that cannot be read
+    shows nothing.
+    """
+    harness, turns = harnesses.get(seat["harness"]), []
+    for r in range(1, n + 1):
+        record = Path(root) / "records" / seat["id"] / f"r{r:03d}"
+        for turn in (*sorted((record / "attempts").glob("[0-9][0-9]")), record):
+            if (turn / "events.jsonl").exists():
+                marks = read(turn / "launch.json").get("session_marks") or []
+                turns.append((r, turn, {m["path"]: m["size"] for m in marks}))
+    native = dict.fromkeys([*(p for _, _, marks in turns for p in marks), *map(str, transcripts)])
+    seen = set()
+    for i, (r, turn, marks) in enumerate(turns):
+        following = turns[i + 1][2] if i + 1 < len(turns) else {}
+        last = i + 1 == len(turns)
+        try:
+            # A file no later launch marked is the last turn's, if it is this
+            # session's at all.
+            rows = [row for path in native if Path(path).exists() and (last or path in following)
+                    for row in observe.native_rows(path, marks.get(path, 0), following.get(path))]
+            files, commands = harness.file_access(turn, rows)
+        except ValueError:
+            continue
+        had = [*seat["reads"], *(m["path"] for m in board.released(plan, seat["id"], r))]
+        seen.update(staging.opened(had, files, commands, workspace_path))
+    paths = [*seat["reads"], *(m["path"] for m in board.released(plan, seat["id"], n))]
+    return {"opened": [p for p in paths if p in seen],
+            "not_opened": [p for p in paths if p not in seen]}
 
 
 def open_round(root, plan, n):
@@ -187,7 +253,7 @@ def run_seat(root, plan, seat, n, *, timeout=None):
     state = read(state_path(root, name))
     if str(n) in state["rounds"]:
         return state["rounds"][str(n)]["status"]
-    if hashes(work / "materials") != seat["input_hashes"]:
+    if hashes(work / "materials") != expected_inputs(plan, seat, n):
         raise RuntimeError(f"seat materials changed since prepare: {name}")
     if digest(work / "START.md") != seat["start_sha256"]:
         raise RuntimeError(f"standing assignment changed since prepare: {name}")
@@ -259,7 +325,8 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         prompt = where_you_are(seat, place) + prompt
     write_text(record / "prompt.md", prompt)
     requested = session_id if mode != "start" else str(uuid.uuid4())
-    argv, payload = harness.command(seat, mode, requested, prompt, place)
+    released = [m["path"] for m in board.released(plan, name, n, since=1 if mode == "start" else n)]
+    argv, payload = harness.command({**seat, "released": released}, mode, requested, prompt, place)
     withheld = workspace.withheld(seat, plan["project_root"])
     launched = tier.wrap(argv, harness=harness, seat_home=seat_home, workspace=work,
                          project_root=plan["project_root"],
@@ -324,7 +391,7 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         # only there ("try again at 4:05 PM"), with no time to record.
         if stop.get("detail"):
             detail = "provider quota: " + stop["detail"]
-    intact = hashes(work / "materials") == seat["input_hashes"]
+    intact = hashes(work / "materials") == expected_inputs(plan, seat, n)
     warnings = []
     if compacted:
         warnings.append("compaction observed: the seat's context was rewritten mid-turn")
@@ -340,6 +407,22 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         # the judge's blindness rests on it not looking.
         warnings.append("judging is advisory: nothing stopped the judge from opening the run "
                         "directory, where the key sits beside the letters")
+    materials = None
+    if status == "answered" and (seat["reads"] or board.released(plan, name, n)):
+        materials = materials_opened(root, plan, seat, n, got.get("native_transcripts", []),
+                                     place.workspace)
+        # Only a phase's own files are worth a warning: a panel seat may
+        # answer from the repository without the staged log.
+        this_phase = [m["path"] for m in board.releases(plan, name, n)[-1][2]] \
+            if board.phase_for(plan, n).get("materials") else []
+        skipped = [p for p in this_phase if p in materials["not_opened"]]
+        if skipped:
+            warnings.append("answered without opening files released for this phase, as far as "
+                            f"its tool calls show: {', '.join(skipped)}")
+    later = board.released(plan, name, sum(p["rounds"] for p in plan["phases"]), since=n + 1)
+    if later and not launched.attestation.get("enforced"):
+        warnings.append("staged reading is advisory: nothing stopped the seat from opening the "
+                        "files held back for its later rounds")
     if not intact:
         warnings.append("the seat's materials changed during the turn")
     hidden = [str(p.relative_to(plan["project_root"])) for p in withheld["named"]]
@@ -373,7 +456,7 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         "compaction_observed": bool(compacted), "quota_stop": stop["phase"] if stop else None,
         "quota_scope": stop.get("scope") if stop else None,
         "quota_resets_at": stop.get("resets_at") if stop else None,
-        "inputs_intact": intact, "context": seat["context"], "warnings": warnings,
+        "inputs_intact": intact, "materials": materials, "context": seat["context"], "warnings": warnings,
         "access": access,
         **({"model_pinned": pinned} if pinned else {}),
     })
@@ -494,7 +577,8 @@ def run_round(root, n, *, jobs=None, timeout=None):
         note = board.chair_note(root, n)
         if note:
             hostpaths.refuse(note, [s for s in plan["seats"] if s["id"] in board.acting(plan, n)],
-                             plan["project_root"], lambda s: plan["materials"] + s["materials"],
+                             plan["project_root"], lambda s: plan["materials"] + s["materials"]
+                             + board.released(plan, s["id"], n),
                              f"chair note for round {n} (chair/r{n:03d}.md)")
         jobs = jobs or plan.get("jobs") or 1
         # Concurrency is capped per harness, not only overall: seats sharing
@@ -510,6 +594,7 @@ def run_round(root, n, *, jobs=None, timeout=None):
         # only when a plan or `--jobs` asks for fewer.
         overall = threading.Semaphore(max(1, jobs))
         event(root, round=n, event="round-opened", jobs=jobs, per_harness=per_harness)
+        release(root, plan, n)
         open_round(root, plan, n)
         speaking = board.acting(plan, n)
         if seal.nothing_to_judge(root, plan, n):
@@ -728,12 +813,13 @@ def status(root, *, reveal=False):
                 k: got.get(k) for k in ("status", "model", "requested_model", "seconds",
                                         "tool_calls", "warnings", "access", "error",
                                         "quota_stop", "quota_resets_at",
-                                        "compaction_observed")}
+                                        "compaction_observed", "materials")}
             receipts[n]["tier"] = (got.get("isolation") or {}).get("tier")
             if n in masked:
                 # Seconds and tool counts are near-unique per seat: printed
                 # beside the seat id they are the identity key by arithmetic.
                 receipts[n]["seconds"] = receipts[n]["tool_calls"] = "withheld"
+                receipts[n]["materials"] = None
             elif seat["id"] in digests.get(n, {}).get("unmade", []):
                 # Left out while withheld: the letter without its file would
                 # name its seat.
@@ -828,9 +914,16 @@ def _turn_line(n, got):
         bits.append("tool calls withheld")
     elif calls is not None:
         bits.append(f"{calls} tool calls")
+    if got.get("materials"):
+        bits.append(opened_text(got["materials"]))
     if got.get("tier"):
         bits.append(f"tier {got['tier']}")
     return f"    r{n:03d}: " + ", ".join(bits)
+
+
+def opened_text(materials):
+    count = len(materials["opened"])
+    return f"opened {count} of {count + len(materials['not_opened'])} materials"
 
 
 def _seat_line(name, seat):

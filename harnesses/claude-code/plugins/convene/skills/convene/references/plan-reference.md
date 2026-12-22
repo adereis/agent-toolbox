@@ -40,7 +40,7 @@ annotated template is `templates/panel.toml`.
 | `seats[].persona` | plan default | persona id, `id@revision`, or `{ inline = {...} }` |
 | `seats[].materials` | `[]` | private materials for this seat |
 | `seats[].context`, `seats[].args`, `seats[].env` | plan default | this seat's own; `args` are for its own harness |
-| `phases` | one phase | list of `{ name, rounds, seats?, deliverable?, instruction?, length? }`; a `deliverable` is a file, so every seat the phase seats needs `tools = "write"` |
+| `phases` | one phase | list of `{ name, rounds, seats?, deliverable?, instruction?, length?, materials? }`; a phase's `materials` (same entries as the plan's) reach its seats only when its first round opens; a `deliverable` is a file, so every seat the phase seats needs `tools = "write"` |
 | `stop_novelty`, `stop_closing` | 55.0, 0.75 | convergence thresholds for an unphased room |
 | `judgment.by` | `operator` | fanout only: `operator`, or a seat id: that seat acts alone in one extra round after the attempts, sees only the lettered attempts (never the key or the board, and the repository only with `scope = "repo"`), and its post is filed as the round's `judgment.md`; it takes `scope = "none"` (the default) or `"repo"` and may not act in any declared phase |
 | `synthesis.by` | `operator` | `operator`, or a seat id: that seat acts alone in one extra final round, sees the board, and its post is the synthesis; it may not act in any declared phase |
@@ -84,6 +84,7 @@ plan.json  plan-digest.json  budget.json  run.log  run.lock
 chair/rNNN.md                          operator notes, read before round NNN
 work/<seat>/{START.md, materials/, outbox/, board/, repo/}
 homes/<seat>/{claude,codex,agy}/       private harness homes
+held/NN/                               files phase NN (from 00) releases when it opens
 board/posts/<seat>/rNNN.md             promoted posts
 board/made/<seat>/rNNN/<file>          deliverables and changes.patch
 board/rounds/rNNN/{digest.md,digest.json,convergence.json}
@@ -104,5 +105,6 @@ records/<seat>/rNNN/attempts/NN/       a quota-stopped attempt, archived whole
 attestation and the names (never the values) of the environment
 variables the seat received. `receipt.json` records what actually ran:
 session id, served model against the requested one, usage, tool calls,
-compaction markers, quota classification, `access` (what the seat was
+compaction markers, quota classification, `materials` (which staged
+files its tool calls opened, over every turn so far), `access` (what the seat was
 given beyond the defaults) and warnings.

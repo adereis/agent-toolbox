@@ -6,10 +6,18 @@ import json
 from pathlib import Path
 
 
-def native_rows(path):
-    """Rows of a JSONL file a running writer may still be appending to."""
+def native_rows(path, start=0, end=None):
+    """Rows of a JSONL file a running writer may still be appending to.
+
+    ``start`` and ``end`` are byte offsets at row boundaries, for the part
+    of a session file one turn wrote.
+    """
     with Path(path).open("rb") as stream:
+        stream.seek(start)
         for number, line in enumerate(stream, 1):
+            start += len(line)
+            if end is not None and start > end:
+                return
             if not line.strip():
                 continue
             try:

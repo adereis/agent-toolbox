@@ -15,8 +15,7 @@ from collections import Counter
 from pathlib import Path
 
 from convene import (SCHEMA, config, harnesses, hostpaths, instruments, isolation, personas,
-                     runs,
-                     staging, workspace)
+                     platform, runs, staging, workspace)
 from convene.harnesses import TOOL_SETS
 from convene.isolation.bwrap import mask_arguments
 from convene.presets import panel
@@ -63,7 +62,8 @@ DEFAULTS = {"harness": "claude", "model": None, "effort": "high", "tools": "read
 # What this version of the engine runs. Later phases lift these; until then
 # a plan asking for more is refused by name rather than run partially.
 LATER = "is not supported by this version of convene (a later phase adds it)"
-PHASE_FIELDS = {"name", "rounds", "seats", "deliverable", "instruction", "length"}
+PHASE_FIELDS = {"name", "rounds", "seats", "deliverable", "instruction", "length",
+                "materials"}
 
 
 def load(plan_path):
@@ -125,6 +125,9 @@ def _phases(supplied, rounds, seat_ids, kind):
                                  "deliverable something else")
         if "instruction" in phase and not isinstance(phase["instruction"], str):
             raise ValueError(f"phase {phase.get('name')!r}: instruction must be text")
+        if not isinstance(phase.get("materials", []), list):
+            raise ValueError(f"phase {phase.get('name')!r}: materials must be a list of entries, "
+                             "as the plan's own are")
         if "length" in phase and (not isinstance(phase["length"], int) or phase["length"] < 1):
             raise ValueError(f"phase {phase.get('name')!r}: length must be a positive word count")
         total += phase["rounds"]
@@ -153,6 +156,71 @@ def _check_deliverables(phases, seats):
                     f"phase {phase['name']!r} asks seat {seat['id']!r} for {made}, but "
                     f"tools = \"{seat['tools']}\" cannot write files; give that seat "
                     "tools = \"write\", or drop the deliverable and let the post carry it")
+
+
+def _early_view(seat, source, content, hidden, project_root):
+    """How a seat could read a held-back file before its phase, or None.
+
+    Only what its scope and its jail hand it: outside the jail every path is
+    open, which each receipt says instead.
+    """
+    source, root = Path(source).resolve(), Path(project_root)
+    elsewhere = "give the seat scope = \"none\""
+    if seat["scope"] == "repo":
+        if root in source.parents and not any(source == h or h in source.parents for h in hidden):
+            return f"could open it in the repository before that; {elsewhere}, or hide the file from it"
+        if root / ".git" not in hidden and workspace.in_history(root, source, content):
+            return ("could print it from git history before that, hidden or not; "
+                    f"{elsewhere}, or hide .git from it as well")
+    if seat["scope"] == "clone" and workspace.in_history(root, source, content, inside=False):
+        return f"could open it in the repository before that, since its clone carries it; {elsewhere}"
+    if seat["isolation"] == "enforced" and not (seat["scope"] == "repo" and root in source.parents):
+        if isolation.get("enforced").shows(
+                source, harness=harnesses.get(seat["harness"]), project_root=root,
+                repo_ro=seat["scope"] == "repo", context=seat["context"]):
+            return ("could open it there before that, because every jail holds that directory; "
+                    "stage it from another place, such as a folder of your own")
+    return None
+
+
+def _held_materials(phases, seats, common, plan_dir, project_root, environ=None):
+    """Each phase's own materials, read and checked: one entry list per phase.
+
+    They reach the phase's seats when its first round opens, so a file that
+    a seat could already open somewhere else is refused: held back in name
+    only, it would make the receipt claim a staged reading that was not one.
+    """
+    staged = [[e for m in phase.get("materials") or []
+               for e in staging.entries(m, plan_dir, project_root)] for phase in phases]
+    waiting = platform.cache_home(environ).resolve()
+    for seat in seats:
+        mine, first = common + seat["_private"], 1
+        view = workspace.withheld(seat, project_root)
+        hidden = view["named"] + view["ignored"]
+        for phase, entries in zip(phases, staged):
+            if entries and seat["id"] in (phase.get("seats") or [seat["id"]]):
+                if seat["tools"] == "none":
+                    raise ValueError(f"phase {phase['name']!r} gives seat {seat['id']!r} files, "
+                                     "and tools = \"none\" cannot read them; give the seat "
+                                     "tools = \"read\"")
+                for entry in entries if first > 1 else ():
+                    source = entry["source"].get("path")
+                    early = source and _early_view(seat, source, entry["content"], hidden,
+                                                   project_root)
+                    if early:
+                        raise ValueError(f"phase {phase['name']!r} holds {source} back until "
+                                         f"round {first}, and seat {seat['id']!r} {early}")
+                if seat["isolation"] == "enforced" and isolation.get("enforced").shows(
+                        waiting, harness=harnesses.get(seat["harness"]), context=seat["context"],
+                        project_root=project_root, repo_ro=seat["scope"] == "repo"):
+                    raise ValueError(f"{waiting}, where the files of phase {phase['name']!r} would "
+                                     "wait, lies in a directory every jail holds; set "
+                                     "XDG_CACHE_HOME to a folder under your home")
+                mine = mine + entries
+            first += phase["rounds"]
+        staging.check_unique(mine)
+        harnesses.get(seat["harness"]).check_materials(seat, [m["path"] for m in mine])
+    return staged
 
 
 def _names(value, what):
@@ -440,6 +508,8 @@ def _start_text(plan, seat, common, private):
         text += ("Another coding agent, working with its user on the project below, is asking "
                  "for your independent answer to the question that follows. It will read your "
                  "answer and may ask follow-up questions in this same conversation.\n\n")
+    elif plan["kind"] == "panel" and not others:
+        text += "You are reviewing the change described below on your own.\n\n"
     elif plan["kind"] == "panel":
         text += (f"You are one of {others + 1} reviewers convened on the same change. Each "
                  "of you was given the same brief and works independently.\n\n")
@@ -451,6 +521,8 @@ def _start_text(plan, seat, common, private):
                  "author's note, report.md its report, and changes.patch what it changed. "
                  "Nobody will tell you who made which, and your judgment must not rest on "
                  "guessing.\n\n")
+    elif not others:
+        text += "You work on the brief below on your own.\n\n"
     elif seat["visibility"] == "board":
         text += (f"You are one of {others + 1} people in a room working on the same brief. "
                  "Between your turns, the board with everyone's posts appears under board/ "
@@ -522,8 +594,9 @@ def _start_text(plan, seat, common, private):
                  "finished text: no preamble about what you are going to do, and no summary "
                  "of these instructions.\n")
     else:
-        text += ("Your final message each turn is your post. It is what the others and the "
-                 f"operator read under your name, about {plan['post_length']} words, as "
+        text += ("Your final message each turn is your post. It is what "
+                 + ("the others and the operator read" if others else "the operator reads")
+                 + f" under your name, about {plan['post_length']} words, as "
                  "finished text: no preamble about what you are going to do, and no summary "
                  "of these instructions.\n")
     if seat["visibility"] == "board" and others:
@@ -778,7 +851,8 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
                                     "instruction": prompt.strip()}]
             rounds += 1
         supplied = {**supplied, "phases": declared}
-    phases = _phases(supplied, rounds, ids, kind)
+    phases = [dict(p) for p in _phases(supplied, rounds, ids, kind)]
+    held = _held_materials(phases, seats, common, plan_dir, project_root, environ)
     if kind == "ask" and supplied.get("deliverable"):
         safe_name(supplied["deliverable"])
         if supplied["deliverable"] == "changes.patch":
@@ -849,6 +923,11 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
     (root / "board" / "rounds").mkdir(parents=True)
     (root / "board" / "made").mkdir(parents=True)
     (root / "chair").mkdir()
+    for index, entries in enumerate(held):
+        if entries:
+            place = runs.held_files(root, frozen, index)
+            phases[index]["materials"] = [
+                {**m, "sha256": digest(place / m["path"])} for m in staging.stage(entries, place)]
     for seat in seats:
         private = seat.pop("_private")
         work = runs.seat_work(root, frozen, seat["id"])

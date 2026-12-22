@@ -100,6 +100,14 @@ if scenario in ("tools", "mcp", "web"):
     name = {"tools": "Read", "mcp": "mcp__gmail__send_message", "web": "WebFetch"}[scenario]
     content.append({"type": "tool_use", "id": "toolu_1", "name": name,
                     "input": {"file_path": "materials/diff.patch"}})
+for number, name in enumerate(re.findall(r"\[\[open:(\S+?)\]\]", prompt)):
+    # A seat that opens the files its turn names, or finds one missing.
+    emit({"type": "assistant", "session_id": sid, "message": {"model": served, "content": [
+        {"type": "tool_use", "id": f"toolu_open{number}", "name": "Read",
+         "input": {"file_path": os.path.abspath(name)}}]}})
+    emit({"type": "user", "session_id": sid, "message": {"content": [
+        {"type": "tool_result", "tool_use_id": f"toolu_open{number}",
+         "is_error": not os.path.exists(name)}]}})
 if scenario == "canary":
     # A test that must name a path the brief may not (the jail hides it, and
     # prepare refuses a brief naming it) passes it as CONVENE_STUB_PROBE.
@@ -153,6 +161,10 @@ else:
         text += f"\nI judged {', '.join(sorted(os.listdir('sealed')))}.\n"
     if "You are joining a room already in progress" in prompt:
         text += "\nJoining late.\n"
+if "[[report:materials]]" in prompt:
+    staged = [os.path.relpath(os.path.join(d, f), "materials")
+              for d, _, files in os.walk("materials") for f in files]
+    text += f" MATERIALS={','.join(sorted(staged))}"
 if scenario == "fake-header":
     # A post quoting something shaped like a board header, in a code fence.
     text += "\n```\n## Example  (a)\n```\n"

@@ -16,7 +16,9 @@ skipping hidden entries; a folder of screenshots is one entry.
 
 from __future__ import annotations
 
+import fnmatch
 import os
+import re
 from pathlib import Path, PurePosixPath
 
 from convene.storage import relative
@@ -142,6 +144,83 @@ def check_unique(staged):
 
 def _origin(item):
     return (item.get("source") or {}).get("path") or "inline text"
+
+
+# Commands that name a file without showing what is in it, or search it.
+NOT_READING = {"ls", "find", "stat", "wc", "file", "tree", "du", "test", "[", "echo", "grep", "rg",
+               "sha256sum", "md5sum"}
+
+
+def _braces(word):
+    """`ch{1,2}.md` as the shell expands it."""
+    match = re.search(r"\{([^{}]*,[^{}]*)\}", word)
+    if not match:
+        return [word]
+    return [out for part in match[1].split(",")
+            for out in _braces(word[:match.start()] + part + word[match.end():])]
+
+
+def _names(path, pattern):
+    """Whether a shell glob names `path`: `*` stays inside one folder, and only
+    a pattern that starts a name with a dot matches a hidden one."""
+    parts, globs = path.split("/"), pattern.split("/")
+    return len(parts) == len(globs) and all(
+        fnmatch.fnmatchcase(part, glob) and (part[0] != "." or glob[:1] == ".")
+        for part, glob in zip(parts, globs))
+
+
+def _complaint(names, output):
+    """Whether a command's output says it could not read one of `names`."""
+    one = "(?:" + "|".join(re.escape(name) for name in names if name) + ")"
+    return re.search(rf"{one}['\"’]?(?: for reading)?: (?:No such file|Permission denied)"
+                     rf"|No such file or directory: \W{{1,3}}\S*?{one}", output)
+
+
+def opened(paths, files, commands, workspace):
+    """The staged ``paths`` one turn's tool calls opened, in order.
+
+    ``paths`` are the materials that turn had, ``files`` the paths its
+    file-reading tool read, and ``commands`` its shell commands (or code
+    that runs them), each with its output. ``workspace`` is the directory
+    holding `materials/`, so another folder of that name is not taken for
+    it. A path counts where it is named, or matched by a glob, by a command
+    that is not one that only lists or searches, unless the output says it
+    could not be read. This is read from the calls, not from the filesystem:
+    it cannot say a file was read to its end, and a loop over names built at
+    run time escapes it.
+    """
+    def under(word):
+        """The part of `word` below the seat's `materials/`, or None."""
+        head, found, rest = word.partition("materials/")
+        if word.startswith(f"{workspace}/materials/"):
+            head, rest = "", word.removeprefix(f"{workspace}/materials/")
+        # A variable or `~` cannot be resolved here, and is given the benefit.
+        if not found or head not in ("", "./") and head[0] not in "$~":
+            return None
+        return os.path.normpath(rest) if rest else ""
+
+    hits = {under(str(f)) for f in files}
+    for command, output in commands:
+        command = command.replace("\\n", "\n")
+        inside = None
+        for segment in re.split(r"&&|\|\||[;|\n]", command):
+            moved = re.search(r"\bcd\s+['\"]?([^\s;&|'\"]+)", segment)
+            if moved:
+                inside = under(moved[1].rstrip("/") + "/")
+                continue
+            listing = False
+            for word in (w for part in re.split(r"[\s'\"`()<>=]+", segment) for w in _braces(part)):
+                word = word.rstrip(",:")
+                if os.path.basename(word) in NOT_READING:
+                    listing = True
+                elif word and not listing:
+                    name = under(word)
+                    if name is None and inside is not None and word[0] not in "/$~":
+                        name = os.path.normpath(os.path.join(inside, word))
+                    if name:
+                        hits |= {p for p in paths if (p == name or _names(p, name))
+                                 and not _complaint({p, word}, output)}
+    return [p for p in paths if p in hits]
 
 
 def stage(staged, directory):

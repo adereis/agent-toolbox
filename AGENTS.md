@@ -250,6 +250,18 @@ can appear after prepare, and once at prepare, where a brief naming a
 hidden path and a tree too large to mask are refused. A tier that cannot
 hide refuses `hide` rather than recording a promise.
 
+A phase's `materials` wait under `held/` in the run's environment, outside
+every workspace, and `round.release` copies them in when the phase opens.
+The jail is what keeps a later stage from a seat, so every other tier's
+receipt says the staging is advisory, and `prepare` refuses a later file
+the seat could read sooner: in its repository, in git history
+(`workspace.in_history`) or in what the jail binds (`Enforced.shows`,
+which must follow every bind `wrap` adds). Which materials a seat opened is
+read from its tool calls (`Harness.file_access`, matched in
+`staging.opened`), never from file access times, which a backup or an
+indexer also moves. A Codex model that runs commands through its code tool
+names them only in the native rollout, so its adapter reads that as well.
+
 Codex turns tools on by default between releases, and some arrive with the
 account rather than from any file. Every Codex seat, whatever its tool
 set, turns off the account's connected apps and plugins (unless its

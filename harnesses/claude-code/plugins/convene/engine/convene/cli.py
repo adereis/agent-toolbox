@@ -551,6 +551,12 @@ def dispatch(args):
                     if seat.get(key):
                         print(f"    {key.split('_')[0]} {seat[key]['used']} for "
                               f"{seat[key]['requested']}: {seat[key]['why']}")
+            first = 1
+            for phase in frozen["phases"]:
+                if phase.get("materials"):
+                    print(f"  round {first}, {phase['name']}: releases "
+                          + ", ".join(m["path"] for m in phase["materials"]))
+                first += phase["rounds"]
             per = frozen.get("per_harness")
             print(f"  {frozen['jobs']} seat(s) at once, at most {per} per harness")
             delta = frozen.get("delta") or {}

@@ -139,6 +139,39 @@ def ignored(project_root):
     return paths
 
 
+def in_history(project_root, path, content, *, inside=True):
+    """Whether git could print a file to a seat that has this checkout's history.
+
+    By content, so a copy kept anywhere else is found too, and by path, so an
+    earlier or later version is: in any commit a ref or a reflog reaches, or
+    in the index. ``inside`` also counts a repository whose git directory
+    lies in this checkout or its git directory, as a submodule's does.
+    """
+    def ask(cwd, *args, **options):
+        return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=False,
+                              **options)
+
+    def common(cwd):
+        said = ask(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout
+        return Path(os.fsdecode(said).strip()) if said.strip() else None
+
+    path, shared = Path(path), common(project_root)
+    if shared is None:
+        return False
+    # git answers for the empty blob whether or not anyone stored it.
+    if content:
+        name = ask(project_root, "hash-object", "--stdin", input=content).stdout.decode().strip()
+        if ask(project_root, "cat-file", "-e", name).returncode == 0:
+            return True
+    holder = common(path.parent)
+    if holder is None or not (holder == shared or inside and (
+            shared in holder.parents or Path(project_root) in holder.parents)):
+        return False
+    return tracked(path.parent, path) or bool(ask(
+        path.parent, "rev-list", "-1", "--all", "--reflog", "--full-history", "--",
+        f":(literal){path.name}").stdout.strip())
+
+
 def _nested(project_root):
     """The checked-out repositories directly inside a checkout, ignored ones aside."""
     def names(*args):

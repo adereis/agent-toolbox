@@ -12,7 +12,9 @@ from pathlib import Path
 
 from convene import quota
 from convene.harnesses import (Capabilities, Harness, NETWORK_COMMAND, closed_tools_used,
-                               guard_text, is_family, may_search, model_matches, opened)
+                               guard_text, is_family, may_search, model_matches, opened,
+                               result_text)
+from convene.observe import native_rows
 from convene.storage import read, rows, write
 
 # Claude Code resolves its own aliases to the latest model of each family,
@@ -309,6 +311,19 @@ class Claude(Harness):
             "native_transcripts": [str(p) for p in paths], "answer": answer,
             "warnings": warnings,
         }
+
+    def file_access(self, record, native=()):
+        blocks = [b for r in native_rows(Path(record) / "events.jsonl")
+                  if r.get("type") in ("assistant", "user")
+                  and isinstance((r.get("message") or {}).get("content"), list)
+                  for b in r["message"]["content"] if isinstance(b, dict)]
+        done = {b.get("tool_use_id"): result_text(b.get("content")) for b in blocks
+                if b.get("type") == "tool_result" and not b.get("is_error")}
+        calls = [(b.get("name"), b.get("input") or {}, done[b.get("id")]) for b in blocks
+                 if b.get("type") == "tool_use" and b.get("id") in done]
+        return ([str(given.get("file_path", "")) for name, given, _ in calls if name == "Read"],
+                [(str(given.get("command", "")), output)
+                 for name, given, output in calls if name == "Bash"])
 
     def _check_calls(self, seat, calls):
         """Warnings for tools the seat was not given; a delegation fails the turn.

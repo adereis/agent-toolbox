@@ -9,6 +9,7 @@ prompt guard lines) lives in this module so it has exactly one definition.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -210,6 +211,15 @@ def model_matches(expected, actual):
     return actual == expected or bool(re.fullmatch(re.escape(expected) + r"-\d{8}", actual))
 
 
+def result_text(value):
+    """A tool result as text, whether it came as text, blocks or an object."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return value["text"] if isinstance(value.get("text"), str) else json.dumps(value)
+    return "\n".join(map(result_text, value)) if isinstance(value, list) else ""
+
+
 class Harness:
     """Base class; subclasses fill the methods the engine calls."""
 
@@ -285,6 +295,16 @@ class Harness:
 
         ``paths`` are the seat's materials as they land under `materials/`.
         """
+
+    def file_access(self, record, native=()):
+        """What a turn's calls read: (paths a file tool read, [(command, output)]).
+
+        Only calls that succeeded. ``record`` holds the turn's stream and
+        ``native`` are the rows it added to its session files.
+        `staging.opened` matches the result against the materials, so a
+        reader who skipped one is seen.
+        """
+        return [], []
 
     def preflight(self, seat, argv, launched, home):
         """Receipt fields read before the turn, or a RuntimeError refusing it.

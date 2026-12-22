@@ -185,6 +185,11 @@ name it beside the seat's findings when it matters to them.
   server may not be.
 - `reached outside its scope`: an agy seat named paths beyond its
   workspace and repository. Under the enforced tier the jail hid them.
+- `answered without opening files released for this phase…`: a staged
+  reader's tool calls show no opening of the files it names; read its post
+  as one about the rest.
+- `staged reading is advisory`: the reader ran outside the jail, where it
+  could have opened later parts early.
 - `hidden but committed: …`: the plan hid tracked paths, and a seat with a
   shell could still read them in git history.
 - `context drift: …`: the seat loaded settings or servers it was not
@@ -247,5 +252,9 @@ Seats can search and fetch from the web unless `web = false` (or
 image generation. Raw harness arguments (`claude_args`, `codex_args`,
 `agy_args`) cover anything without a name. Never widen a seat silently to
 make a run work; say what you changed and why in the report.
+
+To have a seat read something long in parts, answering after each and not
+knowing what follows, give each phase its own `materials`; the README's
+"Staged reading" has a whole plan.
 
 The plan format is in [plan reference](references/plan-reference.md).

@@ -646,7 +646,7 @@ served model against the requested one (Claude: assistant message model plus
 non-zero output tokens for that model; Codex: `turn_context` rows in the
 native rollout), effort and its evidence, usage, tool calls, compaction
 markers, the isolation attestation, whether the materials were intact after
-the turn, the quota classification when a provider limit stopped the turn,
+the turn, which of them the seat opened, the quota classification when a provider limit stopped the turn,
 for Codex the MCP servers the seat held by its app server's count
 (`mcp_servers`), what the seat was given beyond the defaults (`access`:
 a closed web, images, extra arguments, passed environment, hidden paths, a proxied
@@ -695,7 +695,8 @@ costs one line of prompt on top of the seat's own context. A seat whose
 earlier turn produced nothing joins cold, is told it missed the opening, and
 is marked `JOINED LATE` in `status`.
 
-Phases divide the rounds: each may seat a subset (the rest listen), ask for
+Phases divide the rounds: each may seat a subset (the rest listen), release
+its own `materials` (see [Staged reading](#staged-reading)), ask for
 a `deliverable` file written to `outbox/NAME` beside the post, add an
 `instruction`, or set a post `length`. Promotion moves deliverables to
 `board/made/<seat>/rNNN/` and prints them under the post on the digest. A
@@ -726,6 +727,68 @@ the commits under another `--branch`. A fanout attempt is told to keep
 its model, harness, maker and persona out of its post and files, because a credit
 quoted beside a letter is the key; its commit messages, which the sealed
 reader never sees, keep the credit the project asks for.
+
+### Staged reading
+
+A phase may hold its own `materials`. They wait outside the seat's
+workspace and are copied into its `materials/` when the phase's first
+round opens, so a reader meets a long text in parts, answers after each,
+and answers without knowing what comes next. One seat with one phase per
+part is a blind first reader:
+
+```toml
+schema = 1
+kind = "room"
+title = "First read of the guide"
+rounds = 3
+context = "blind"
+scope = "none"
+visibility = "blind"
+
+[brief]
+text = "You are reading this guide for the first time, in parts. After each, say where you were lost and what you expect next."
+
+[[seats]]
+id = "reader"
+harness = "codex"
+model = "terra"
+persona = "consultant"
+
+[[phases]]
+name = "opening"
+rounds = 1
+materials = [{ path = "docs/guide/01-start.md" }]
+
+[[phases]]
+name = "middle"
+rounds = 1
+materials = [{ path = "docs/guide/02-use.md" }, { path = "docs/guide/03-tune.md" }]
+
+[[phases]]
+name = "whole"
+rounds = 1
+instruction = "You have now read all of it. What did it teach you, in your own words?"
+```
+
+Each turn names only the files it releases. `prepare` prints the
+schedule, and nothing the seat is given mentions a later part. A later
+file the seat could already read is refused. In the repository, give the
+seat `scope = "none"`, or hide both the file and `.git`, since git
+history holds a second copy of anything committed. A file under a system
+directory that every jail holds (`/usr`, `/etc`, `/opt`) has to be staged
+from somewhere else. Outside the jail nothing keeps a
+seat from the waiting files, so those turns warn that `staged reading is
+advisory`.
+
+A seat that answers without having read is the failure this kind of run
+exists to catch. Every receipt with materials records which of them the
+seat's tool calls opened so far (`materials.opened`, `not_opened`), and
+`status` prints `opened 2 of 3 materials`. A turn that leaves a file of
+its own phase unopened carries a warning naming it. The record is read
+from the calls the seat made that succeeded, each matched against the
+files that turn had. It shows that a file was opened, not that
+it was read to its end, and it misses a file opened through a name built
+at run time.
 
 ## Personas and instruments
 

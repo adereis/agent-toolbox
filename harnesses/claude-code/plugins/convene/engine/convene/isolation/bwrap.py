@@ -190,6 +190,20 @@ def offline_jail(home=None):
                    "--tmpfs", "/tmp", "--unshare-net"]
 
 
+def blanked_paths(project_root, repo_ro, trees):
+    """The host paths the jail empties before it binds anything back.
+
+    A project inside a bound tree (say `/opt/src/thing`) would otherwise
+    stay readable through that tree. One outside every bound tree does not
+    exist in the jail and needs nothing.
+    """
+    out = [str(Path.home()) if b == "$HOME" else b for b in BLANKED]
+    if (not repo_ro and visible(project_root, trees)
+            and not visible(project_root, [Path(b) for b in out])):
+        out.append(str(project_root))
+    return out
+
+
 def launcher_paths(link, hops=10):
     """Every directory needed to follow a launcher's symlink chain.
 
@@ -356,6 +370,23 @@ class Enforced:
             return Place(str(virtual / start_in.relative_to(workspace)), str(virtual))
         return Place(str(start_in), str(virtual))
 
+    def shows(self, path, *, harness, project_root, repo_ro, context):
+        """Whether a seat's jail holds the host's `path`, its repository aside.
+
+        The system trees, less what is emptied, and what is bound back over
+        that: the launcher's directories and, under `context = "full"`, the
+        operator's harness home with whatever it links to.
+        """
+        launcher = shutil.which(harness.name)
+        bound = launcher_paths(Path(launcher)) if launcher else []
+        if context == "full":
+            real = harness.real_home()
+            bound += [real, *(outward_links(real) if real.is_dir() else [])]
+        trees = bound_trees(system_root())
+        return (visible(path, [p.resolve() for p in bound]) or visible(path, trees)
+                and not visible(path, [Path(b) for b in
+                                       blanked_paths(project_root, repo_ro, trees)]))
+
     def wrap(self, argv, *, harness, seat_home, workspace, project_root, repo_ro,
              start_in=None, context="blind", hide=()):
         reason = self.available()
@@ -377,16 +408,9 @@ class Enforced:
         for triple in root:
             jail += list(triple)
         jail += ["--dev", "/dev", "--proc", "/proc"]
-        blanked = [str(home) if b == "$HOME" else b for b in BLANKED]
+        blanked = blanked_paths(project_root, repo_ro, trees)
         for target in blanked:
             jail += ["--size", str(TMPFS_BYTES), "--tmpfs", target]
-        # A project inside a bound tree (say `/opt/src/thing`) would otherwise
-        # stay readable through that tree. One outside every bound tree does
-        # not exist in the jail and needs nothing.
-        if (not repo_ro and visible(project_root, trees)
-                and not visible(project_root, [Path(b) for b in blanked])):
-            jail += ["--tmpfs", str(project_root)]
-            blanked.append(str(project_root))
         read_only, overlay = [], None
         if context == "full":
             # The operator's harness home, read-only, under the seat's private

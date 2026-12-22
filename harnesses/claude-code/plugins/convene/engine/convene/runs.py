@@ -87,6 +87,14 @@ def seat_home(root, plan, name):
     return environment(root, plan) / "homes" / name
 
 
+def held_files(root, plan, index):
+    """Where the files phase `index` releases wait until its first round.
+
+    Outside every seat's workspace, so a jailed seat has no path to them.
+    """
+    return environment(root, plan) / "held" / f"{index:02d}"
+
+
 def removable(root, plan):
     """The paths `prune` would remove, as they exist now.
 

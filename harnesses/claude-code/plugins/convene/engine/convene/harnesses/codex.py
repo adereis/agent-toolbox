@@ -14,7 +14,8 @@ from pathlib import Path
 from convene import quota, staging, workspace
 from convene.harnesses import (NETWORK_COMMAND, Capabilities, Harness, closed_tools_used,
                                families, guard_text, is_family, may_search, opened,
-                               newest_in_family)
+                               newest_in_family, result_text)
+from convene.observe import native_rows
 from convene.storage import read, rows
 
 FALLBACK = "Falling back from WebSockets to HTTPS transport."
@@ -87,6 +88,34 @@ def without_user_config(home, view):
     for entry in Path(home).iterdir():
         if entry.name != "config.toml":
             (Path(view) / entry.name).symlink_to(entry)
+
+
+def _succeeded(output):
+    """Whether a rollout's tool output reports a call that worked.
+
+    A shell call's output carries its exit code, as a field of a JSON object
+    or on a line of its header. A call that ran code says whether the script
+    completed, and holds the exit codes of the commands it chose to print;
+    one that worked is enough, and a file another could not read is named in
+    the output beside it.
+    """
+    blocks = [result_text(b) for b in (output if isinstance(output, list) else [output])]
+    if not blocks or blocks[0].startswith("Script failed"):
+        return False
+    codes = []
+    for block in blocks:
+        try:
+            value = json.loads(block)
+        except ValueError:
+            value = None
+        if isinstance(value, dict):
+            meta = value.get("metadata")
+            codes.append((meta if isinstance(meta, dict) else value).get("exit_code"))
+        header = re.search(r"\A(?:.*\n){0,5}?Process exited with code (-?\d+)", block)
+        if header:
+            codes.append(int(header[1]))
+    codes = [c for c in codes if c is not None]
+    return not codes or 0 in codes
 
 
 def mcp_inventory(argv, *, env, cwd, pass_fds=(), timeout=INVENTORY_SECONDS):
@@ -296,7 +325,7 @@ class Codex(Harness):
             target.unlink()
 
     def image_text(self):
-        return ("The files marked image above are pictures, and they are attached to your first "
+        return ("The files marked image above are pictures, and they are attached to this "
                 "message as well, so you can see them there. Look at every one before you "
                 "answer; a file name is not a description of what it shows.")
 
@@ -306,7 +335,7 @@ class Codex(Harness):
         # reach the seat as nothing while its assignment says it is attached.
         split = [p for p in staging.images(paths) if "," in p]
         if split:
-            raise ValueError(f"seat {seat['id']!r}: Codex takes images attached to its first "
+            raise ValueError(f"seat {seat['id']!r}: Codex takes images attached to a "
                              "message, and splits an image path at a comma, so "
                              f"{', '.join('materials/' + p for p in split)} would not reach it; "
                              "rename the file, or give its material `as = \"NAME\"` without "
@@ -369,12 +398,13 @@ class Codex(Harness):
             args += ["-c", f"model_context_window={window}",
                      "-c", f"model_auto_compact_token_limit={window}",
                      "-c", 'model_auto_compact_token_limit_scope="body_after_prefix"']
-        if mode == "start":
-            # Attached to the first message, where the model sees them without
-            # a tool; a resumed session already holds them. The path is the
-            # one the seat sees, inside the jail or out.
-            args += [f"--image={place.workspace}/materials/{path}"
-                     for path in staging.images(seat.get("reads") or [])]
+        # Attached to the message that introduces them, where the model sees
+        # them without a tool: the first one, and for a phase's own files the
+        # turn that releases them. A resumed session already holds the rest.
+        # The path is the one the seat sees, inside the jail or out.
+        new = seat.get("released") or []
+        args += [f"--image={place.workspace}/materials/{path}" for path in staging.images(
+            (seat.get("reads") or []) + new if mode == "start" else new)]
         args += list(seat.get("args") or [])
         return args + ["--json", "-"], prompt.encode("utf-8")
 
@@ -504,6 +534,35 @@ class Codex(Harness):
             "tools_used": sorted({c.get("type", "") for c in calls}),
             "native_transcripts": [str(paths[0])], "notices": notices, "answer": answer,
         }
+
+    def file_access(self, record, native=()):
+        """The stream names a shell command only on some models; others run
+        code that calls the shell, and only the native rollout shows it."""
+        files, commands = [], []
+        launch = Path(record) / "launch.json"
+        if launch.exists():
+            # An attached image is in the message itself; no tool opens it.
+            files += [a.removeprefix("--image=") for a in read(launch)["argv"]
+                      if a.startswith("--image=")]
+        for row in native_rows(Path(record) / "events.jsonl"):
+            item = row.get("item") or {}
+            if (row.get("type") == "item.completed" and item.get("type") == "command_execution"
+                    and item.get("exit_code") == 0):
+                commands.append((str(item.get("command", "")),
+                                 result_text(item.get("aggregated_output"))))
+        calls = {}
+        for row in native:
+            call = row.get("payload") or {}
+            kind = str(call.get("type"))
+            if row.get("type") != "response_item":
+                continue
+            if kind.endswith("_call"):
+                calls[call.get("call_id")] = [str(call[key]) for key in
+                                              ("arguments", "input", "action") if call.get(key)]
+            elif kind.endswith("_call_output") and _succeeded(call.get("output")):
+                commands += [(text, result_text(call.get("output")))
+                             for text in calls.get(call.get("call_id"), ())]
+        return files, commands
 
     def usage_totals(self, usage):
         if not isinstance(usage, dict) or not usage:

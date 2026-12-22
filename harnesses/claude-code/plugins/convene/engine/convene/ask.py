@@ -211,6 +211,7 @@ def result(root, n=None, *, out=None):
             "tools": seat["tools"], "status": got.get("status") or "not run",
             "answer": answer, "output": output, "served": got.get("model"),
             "seconds": got.get("seconds"), "tool_calls": got.get("tool_calls"),
+            "materials": got.get("materials"),
             "tier": (got.get("isolation") or {}).get("tier"),
             "warnings": got.get("warnings") or [], "access": got.get("access") or {},
             "error": got.get("error"),
@@ -266,6 +267,8 @@ def render(data):
         receipt.append(f"{data['seconds']:.1f}s")
     if data["tool_calls"] is not None:
         receipt.append(f"{data['tool_calls']} tool calls")
+    if data["materials"]:
+        receipt.append(round_.opened_text(data["materials"]))
     lines.append(f"--- {data['status']}, round {data['round']} of {data['name']}: "
                  + ", ".join(receipt))
     if data["status"] == "quota":

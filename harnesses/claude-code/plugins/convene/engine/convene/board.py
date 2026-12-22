@@ -47,6 +47,25 @@ def acting(plan, n):
     return every if not named else [s for s in every if s in named]
 
 
+def releases(plan, seat, n):
+    """The files phases release to `seat` by round `n`, one row per phase:
+    (the round, the phase's index, its materials). Only the seats a phase
+    names receive its files."""
+    out, first = [], 1
+    for index, phase in enumerate(plan["phases"]):
+        if first > n:
+            break
+        if phase.get("materials") and seat in acting(plan, first):
+            out.append((first, index, phase["materials"]))
+        first += phase["rounds"]
+    return out
+
+
+def released(plan, seat, n, *, since=1):
+    """The materials phases released to `seat` in rounds `since` to `n`."""
+    return [m for at, _, materials in releases(plan, seat, n) if at >= since for m in materials]
+
+
 def deliverable(plan, n, root=None):
     if root is not None:
         sidecar = Path(root) / "chair" / f"r{n:03d}.deliverable"

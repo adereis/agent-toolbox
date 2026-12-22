@@ -24,7 +24,8 @@ from pathlib import Path
 
 from convene import quota
 from convene.harnesses import (Capabilities, Harness, _tokens, closed_tools_used, families,
-                               guard_text, is_family, newest_in_family)
+                               guard_text, is_family, newest_in_family, result_text)
+from convene.observe import native_rows
 from convene.storage import read, rows
 
 TRANSCRIPT = "antigravity-cli/brain/{sid}/.system_generated/logs/transcript_full.jsonl"
@@ -308,6 +309,25 @@ class Antigravity(Harness):
             "filesystem": "audited from the transcript; agy has no tool allow-list",
             "warnings": warnings,
         }
+
+    def file_access(self, record, native=()):
+        files, commands = [], []
+        for row in native_rows(Path(record) / "events.jsonl"):
+            step = row.get("step_update") or {}
+            info = step.get("tool_info") or {}
+            given = info.get("parameters")
+            # A step is reported as it starts and again when it is done.
+            if (step.get("step_type") != "tool" or step.get("state") not in DONE
+                    or not isinstance(given, dict)):
+                continue
+            output = result_text(info.get("output"))
+            if re.match(r"(read|view)_file", step.get("tool_name") or ""):
+                if not re.match(r"\s*error\b", output, re.I):
+                    files += [v for v in given.values() if isinstance(v, str)]
+            elif step.get("tool_name") == "run_command":
+                commands += [(v, output) for k, v in given.items() if "command" in k.lower()
+                             and isinstance(v, str)]
+        return files, commands
 
     def _audit(self, seat, record, calls, session_id):
         """Warnings for what agy's flags cannot close; delegation fails the turn.

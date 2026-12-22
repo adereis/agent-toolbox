@@ -97,7 +97,7 @@ class AskTests(unittest.TestCase):
         self.assertIn("- materials/shots/home.png (image)\n", start)
         self.assertIn("- materials/shots/menu.JPG (image)\n", start)
         self.assertIn("- materials/shots/notes.md\n", start)
-        self.assertIn("attached to your first message", start)
+        self.assertIn("attached to this message", start)
         work = read(root / "plan.json")["environment"] + "/work/codex"
         argv = self.box.calls("codex", "codex")[0]["argv"]
         self.assertEqual([a for a in argv if a.startswith("--image")],
