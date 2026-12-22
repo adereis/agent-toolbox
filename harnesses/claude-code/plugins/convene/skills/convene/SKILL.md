@@ -64,7 +64,9 @@ operator may be any of them.
    isolation tier per seat, how many seats run at once, and the commits
    the range actually covers. Read that list before running: `A..B`
    excludes `A`, so the commit a user names first is not reviewed, and
-   prepare names it as the base for exactly that reason.
+   prepare names it as the base for exactly that reason. `--path src/`
+   (repeatable) limits the range to the commits and changes touching a path;
+   prepare then says how many it left out.
 
    Start the run in the background, not in the foreground. A round takes
    minutes — seats answer in single-digit minutes each — and a foreground

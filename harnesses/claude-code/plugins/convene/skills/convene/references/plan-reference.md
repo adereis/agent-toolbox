@@ -34,6 +34,7 @@ annotated template is `templates/panel.toml`.
 | `brief` | required | `{ text = "..." }` or `{ path = "brief.md" }` (relative to the plan) |
 | `materials` | `[]` | common materials: `{ path, label?, as?, source?, relative_to? }` or `{ path, text, label? }`; a `path` may be a file or a directory, relative, absolute or `~/` |
 | `panel.range` | none | `A..B` or `HEAD`; `--range` on the command line overrides it |
+| `panel.paths` | `[]` | git pathspecs from the project's root (`src/`, `*.md`, `:!vendor`): the range's commits, log and diff hold only what touches them; `prepare --path` (repeatable) overrides it |
 | `seats` | required | list of seats; every seat default above may be repeated per seat |
 | `seats[].id` | required | an identifier; appears on the board |
 | `seats[].persona` | plan default | persona id, `id@revision`, or `{ inline = {...} }` |

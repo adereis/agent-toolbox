@@ -43,6 +43,52 @@ class PlanTests(unittest.TestCase):
         self.assertTrue((root / ".gitignore").exists())
         self.assertTrue(str(root).startswith(str(self.box.state)), "state lives under XDG, not the project")
 
+    def test_a_range_limited_to_paths_presents_only_what_touches_them(self):
+        base = self.box.git("rev-parse", "HEAD").strip()
+        def commit(path, text, message):
+            (self.box.project / path).parent.mkdir(exist_ok=True)
+            (self.box.project / path).write_text(text)
+            self.box.git("add", ".")
+            self.box.git("commit", "-q", "-m", message)
+        commit("src/one.py", "one\n", "Change the source")
+        commit("docs.md", "other\n", "Change the notes")
+        # A side branch that touches the path and undoes it: git's default
+        # history would leave both commits out.
+        self.box.git("checkout", "-q", "-b", "side")
+        commit("src/two.py", "two\n", "Try something")
+        self.box.git("revert", "--no-edit", "HEAD")
+        self.box.git("checkout", "-q", "main")
+        commit("docs.md", "another\n", "Change the notes again")
+        self.box.git("merge", "-q", "--no-ff", "--no-edit", "side")
+        spec = f"{base}..HEAD"
+        for how in ({"range_paths": ["src/"]}, {}):
+            with self.subTest(how=how):
+                path = self.box.plan(panel=None if how else {"paths": ["src/"]})
+                root, frozen = self.prepare(path, range_spec=spec, **how)
+                got = environment_of(root) / "work/skeptic/materials"
+                log, diff = (got / "log.txt").read_text(), (got / "diff.patch").read_text()
+                self.assertIn("Change the source", log)
+                self.assertIn("Try something", log)
+                self.assertNotIn("Change the notes", log)
+                self.assertIn("src/one.py", diff)
+                self.assertNotIn("docs.md", diff)
+                self.assertEqual((len(frozen["delta"]["commits"]), frozen["delta"]["left_out"]),
+                                 (3, 3))
+                self.assertIn("limited to these paths: src/", frozen["brief"]["text"])
+        with self.assertRaisesRegex(ValueError, r"no commits under lib/.*\(6 touch other paths\)"):
+            self.prepare(self.box.plan(), range_spec=spec, range_paths=["lib/"])
+        with self.assertRaisesRegex(ValueError, "kind = \"panel\" only"):
+            self.prepare(self.box.plan(kind="room"), range_spec=None, range_paths=["src/"])
+        (self.box.project / "docs.md").write_text("uncommitted\n")
+        (self.box.project / "src/new.py").write_text("untracked\n")
+        root, _ = self.prepare(self.box.plan(), range_spec="HEAD", range_paths=["src/"])
+        got = environment_of(root) / "work/skeptic/materials"
+        self.assertIn("src/new.py", (got / "log.txt").read_text())
+        self.assertNotIn("docs.md", (got / "log.txt").read_text())
+        self.assertEqual((got / "diff.patch").read_text(), "")
+        with self.assertRaisesRegex(ValueError, "clean under app.py"):
+            self.prepare(self.box.plan(), range_spec="HEAD", range_paths=["app.py"])
+
     def test_hide_is_refused_where_it_would_hide_nothing(self):
         clone = {"kind": "room", "scope": "clone", "tools": "write"}
         for tier, fields, why in (

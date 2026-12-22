@@ -534,7 +534,7 @@ def _start_text(plan, seat, common, private):
 
 
 def prepare(plan_path, *, project_root=None, name=None, range_spec=None, environ=None,
-            overrides=None):
+            overrides=None, range_paths=()):
     """Stage one workspace per seat and freeze the plan that governs them.
 
     ``overrides`` are command-line seat defaults (context, tools, web) that win over
@@ -543,7 +543,7 @@ def prepare(plan_path, *, project_root=None, name=None, range_spec=None, environ
     plan_path, supplied = load(plan_path)
     return freeze(supplied, plan_dir=plan_path.parent, plan_source=str(plan_path),
                   project_root=project_root, name=name, range_spec=range_spec,
-                  environ=environ, overrides=overrides)
+                  environ=environ, overrides=overrides, range_paths=range_paths)
 
 
 def _check_repo_ro(seats, project_root):
@@ -566,7 +566,7 @@ def _check_repo_ro(seats, project_root):
 
 
 def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, range_spec=None,
-           environ=None, overrides=None, tier="strongest"):
+           environ=None, overrides=None, tier="strongest", range_paths=()):
     """`prepare` for a plan already read into a table; `convene ask` builds one.
 
     ``tier`` is not a plan setting: every run takes the strongest tier.
@@ -656,13 +656,14 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
               for e in staging.entries(m, plan_dir, project_root)]
     delta = None
     spec = range_spec or (supplied.get("panel") or {}).get("range")
+    paths = range_paths or (supplied.get("panel") or {}).get("paths") or []
     if kind == "panel":
-        delta = panel.resolve_range(project_root, spec)
+        delta = panel.resolve_range(project_root, spec, paths)
         common = [e for m in panel.materials(project_root, delta)
                   for e in staging.entries(m, plan_dir, project_root)] + common
         brief = panel.brief_prelude(delta, project_root) + "\n" + brief
-    elif spec:
-        raise ValueError("--range applies to kind = \"panel\" only")
+    elif spec or paths:
+        raise ValueError("--range and --path apply to kind = \"panel\" only")
 
     instrument_ref = supplied.get("instrument", {"panel": "review", "fanout": "implement",
                                                   "room": None, "ask": None}[kind])

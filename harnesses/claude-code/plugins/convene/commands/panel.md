@@ -47,7 +47,8 @@ Then:
    exists, otherwise `mktemp -d` under `$HOME`), with the seats, personas
    and brief resolved. The run keeps its own frozen copy, so the file's
    location does not matter afterwards.
-3. `${CLAUDE_PLUGIN_ROOT}/bin/convene prepare PLAN --range RANGE`, then
+3. `${CLAUDE_PLUGIN_ROOT}/bin/convene prepare PLAN --range RANGE` (with
+   `--path PATHSPEC` when the review covers only some paths), then
    `${CLAUDE_PLUGIN_ROOT}/bin/convene run NAME`. Up to two seats per
    harness run at once (`jobs = 1` runs them one at a time); a run of
    three seats takes minutes.

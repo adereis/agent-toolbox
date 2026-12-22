@@ -281,6 +281,16 @@ $convene board
 $convene export 2026-09-21-panel-review-the-change ~/tmp/panel-export
 ```
 
+`--path PATHSPEC` (repeatable, or `paths = [...]` under the plan's
+`[panel]`) limits the range to paths. The commit list, `log.txt` and
+`diff.patch` then hold only what touches them, the brief says so, and
+`prepare` counts the commits it left out. A pathspec is git's own, taken
+from the project's root, so `':!vendor'` leaves a path out.
+
+```bash
+$convene prepare templates/panel.toml --range v1.2..HEAD --path src/ --path docs/api.md
+```
+
 A room plays rounds until its phases are done, until an unphased room
 converges (two consecutive rounds of low novelty or closing language), or
 until a provider quota stop holds a round open. Then:
@@ -589,7 +599,8 @@ and its `isolation.repository_hidden` lists all of them. Git history is a
 second copy: a tracked path hidden this way can still be read with `git
 show`, so the receipt warns about it. `--hide .git` withholds the history
 as well. Hiding covers the repository, never the materials you stage,
-a panel's `diff.patch` among them.
+a panel's `diff.patch` among them; `prepare --path ':!PATH'` keeps a path
+out of that.
 
 Only the jail can hide anything, so `hide` and `ignored = false` are
 refused on another tier. A clone never holds ignored files, and refuses to

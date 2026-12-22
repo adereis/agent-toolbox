@@ -16,7 +16,8 @@ from convene.storage import event, lock, read
 HELP = """\
 convene: asks, delegated tasks and multi-seat runs on native coding-agent CLIs.
 
-  prepare PLAN [--range A..B] [--name NAME]   freeze a plan into a run
+  prepare PLAN [--range A..B] [--path P]      freeze a plan into a run
+          [--name NAME]                       --path limits the range to paths
           [--context C] [--tools SET] [--no-web] seat defaults the plan leaves open
   ask HARNESS[/MODEL] QUESTION                ask one seat, as a subagent: codex/sol, agy
       [--persona ID] [--tools SET] [--no-repo]  prints the answer and its receipt
@@ -205,6 +206,9 @@ def main(argv=None):
     p = sub.add_parser("prepare", help="freeze a plan into a run directory")
     p.add_argument("plan")
     p.add_argument("--range", dest="range_spec", default=None, help="A..B or HEAD, for a panel")
+    p.add_argument("--path", action="append", default=[], metavar="PATHSPEC", dest="paths",
+                   help="limit the range to commits and changes that touch this git pathspec, "
+                        "from the project's root: src/, '*.md', ':!vendor' (repeatable)")
     p.add_argument("--name", default=None, help="run name (default: date-kind-title)")
     p.add_argument("--context", default=None, choices=tuple(harnesses.CONTEXTS),
                    help="context for every seat that does not name its own: blind, project "
@@ -527,7 +531,8 @@ def dispatch(args):
         if args.trusted:
             overrides["trusted"] = True
         root, frozen = plan_.prepare(args.plan, project_root=project, name=args.name,
-                                     range_spec=args.range_spec, overrides=overrides)
+                                     range_spec=args.range_spec, overrides=overrides,
+                                     range_paths=args.paths)
         if args.json:
             print(json.dumps({"run": str(root), "name": frozen["name"],
                               "seats": {s["id"]: s["isolation"] for s in frozen["seats"]}}))
@@ -551,7 +556,9 @@ def dispatch(args):
             delta = frozen.get("delta") or {}
             if delta.get("kind") == "range":
                 commits = delta.get("commits") or []
-                print(f"  range {delta.get('spec')}: {len(commits)} commit(s)")
+                print(f"  range {delta.get('spec')}: {len(commits)} commit(s)"
+                      + (f" touching {', '.join(delta['paths'])}; {delta['left_out']} left out"
+                         if delta["paths"] else ""))
                 for line in commits:
                     sha, _, subject = line.partition(" ")
                     print(f"    {sha[:9]} {subject}")
