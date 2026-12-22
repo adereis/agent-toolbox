@@ -101,8 +101,8 @@ The seat is `HARNESS` or `HARNESS/FAMILY`: `codex/sol`, `codex/terra`,
 `claude/opus`, `agy/neon`, `agy/carbon`. Its persona defaults to `consultant`,
 which answers plainly and says when it thinks the question is wrong.
 `--persona`, `--tools none|read|write`, `--file PATH`, `--out PATH`,
-`--no-web`, `--images`, `--trusted`, `--dir DIR` and `--effort` set the
-seat for the conversation. `--trusted` runs it on the host as you,
+`--no-web`, `--images`, `--hide PATH`, `--ignored`, `--trusted`,
+`--dir DIR` and `--effort` set the seat for the conversation. `--trusted` runs it on the host as you,
 unsandboxed, with your logins and files, and `--dir` names a directory it
 works in (see "Trusted seats"). `--file` stages input files under `materials/` (so an ask can
 inspect or edit images outside the checkout; the seat sees each as
@@ -556,6 +556,38 @@ hold the run it is judging.
 An agy seat reads its private `~/.gemini` under `blind` and `project`, and
 the operator's through the overlay under `full`.
 
+### What a repository seat does not see
+
+A `blind` seat reads the repository without the files git ignores, those
+inside a submodule or another nested repository included. Ignored folders are where a caller keeps scratch notes and the verdicts of earlier
+reviews, and an opinion that has read them is no longer independent.
+Under `project` and `full` the seat sees them. `ignored = true` or `false`
+on the plan or a seat (`ask --ignored`, `ask --no-ignored`) decides it for
+one run: show them to a blind seat that must run the project's own
+virtual environment, or hide them from a `project` reviewer.
+
+`hide = ["PATH", ...]` (`ask --hide PATH`, repeatable) hides any other file
+or directory of the repository, such as a tracked folder of past reviews.
+
+```bash
+convene ask codex/terra --context project --no-ignored --hide docs/reviews "Is this design sound?"
+```
+
+A hidden file reads as empty and a hidden directory holds nothing; the
+seat is told that some may be, so it does not report them as defects. The
+receipt's `gave:` line names each hidden path and counts the ignored ones,
+and its `isolation.repository_hidden` lists all of them. Git history is a
+second copy: a tracked path hidden this way can still be read with `git
+show`, so the receipt warns about it. `--hide .git` withholds the history
+as well. Hiding covers the repository, never the materials you stage,
+a panel's `diff.patch` among them.
+
+Only the jail can hide anything, so `hide` and `ignored = false` are
+refused on another tier. A clone never holds ignored files, and refuses to
+hide a tracked one. A tree with several thousand separately ignored files
+(object files built beside their sources) is more than one jail can mask;
+it is refused before any model is called, naming the ways out.
+
 The abilities and the escape hatches:
 
 | Where | Field | Effect |
@@ -565,6 +597,8 @@ The abilities and the escape hatches:
 | plan, seat, config file | `env = ["NAME", ...]` | operator environment variables passed through by name, on every tier |
 | plan, seat, config file, `prepare --tools` | `tools = "write"` | a wider tool set |
 | plan, seat, config file, `prepare --trusted`, `ask --trusted` | `trusted = true` | run on the host as you, under tier `none` (see "Trusted seats") |
+| plan, seat, `ask --hide` | `hide = ["path", ...]` | files and directories of the repository a jailed seat sees empty |
+| plan, seat, `ask --ignored` / `--no-ignored` | `ignored = true` | whether a jailed seat sees the files git ignores (default: not under `blind`) |
 | plan, seat, `ask --dir` | `dirs = ["/path", ...]` | directories a trusted seat works in, writable with `tools = "write"` |
 
 A seat that uses something it was not given (an MCP call below `full`, a
@@ -595,8 +629,8 @@ markers, the isolation attestation, whether the materials were intact after
 the turn, the quota classification when a provider limit stopped the turn,
 for Codex the MCP servers the seat held by its app server's count
 (`mcp_servers`), what the seat was given beyond the defaults (`access`:
-a closed web, images, extra arguments, passed environment, a proxied session bus, a
-widened tool set, MCP servers held), and a list of warnings. A warning is
+a closed web, images, extra arguments, passed environment, hidden paths, a proxied
+session bus, a widened tool set, MCP servers held), and a list of warnings. A warning is
 reserved for what changes how the answer is read: compaction, an advisory
 tier, a seat that used a tool it was not given or reached past its scope,
 materials that changed under it. No behaviour of a seat discards its

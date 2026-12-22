@@ -43,6 +43,26 @@ class PlanTests(unittest.TestCase):
         self.assertTrue((root / ".gitignore").exists())
         self.assertTrue(str(root).startswith(str(self.box.state)), "state lives under XDG, not the project")
 
+    def test_hide_is_refused_where_it_would_hide_nothing(self):
+        clone = {"kind": "room", "scope": "clone", "tools": "write"}
+        for tier, fields, why in (
+                ("enforced", {"hide": ["docs.mdd"]}, "docs.mdd does not exist; check the spelling"),
+                ("enforced", {"hide": ["../state"]}, "not inside the repository"),
+                ("enforced", {"hide": "docs.md"}, "must be a list of paths"),
+                ("enforced", {"ignored": "no"}, "ignored must be true"),
+                ("enforced", {"hide": ["docs.md"], **clone}, "a clone carries every tracked file"),
+                ("private-home", {"hide": ["docs.md"]}, "only the jail"),
+                ("private-home", {"ignored": False}, "only the jail")):
+            with self.subTest(tier=tier, **fields):
+                self.box.tier(tier)
+                with self.assertRaisesRegex(ValueError, why):
+                    self.prepare(self.box.plan(**fields),
+                                 range_spec=None if "kind" in fields else "HEAD~1..HEAD")
+
+    def test_a_seat_without_a_repository_has_nothing_to_hide(self):
+        _, frozen = self.prepare(self.box.plan(hide=["docs.md"], scope="none"))
+        self.assertEqual(frozen["seats"][0]["hide"], [])
+
     def test_records_stay_in_state_and_the_environment_goes_to_a_tagged_cache(self):
         """A backup keeps the records and can skip what the seats ran in."""
         root, frozen = self.prepare(self.box.plan())

@@ -183,6 +183,8 @@ name it beside the seat's findings when it matters to them.
   server may not be.
 - `reached outside its scope`: an agy seat named paths beyond its
   workspace and repository. Under the enforced tier the jail hid them.
+- `hidden but committed: …`: the plan hid tracked paths, and a seat with a
+  shell could still read them in git history.
 - `context drift: …`: the seat loaded settings or servers it was not
   given, so it may carry more than its brief.
 - `MCP inventory unread`: a Codex seat under `context = "full"` whose
@@ -210,7 +212,9 @@ caller knows what the run is for. A config file cannot set one.
   your assumptions: review panels, design discussion, fanout attempts,
   the judge. It is what the templates write. It governs what the seat
   knows, not who knows the seat: a `blind` panel is still read
-  attributed.
+  attributed. A jailed blind seat does not see the files git ignores
+  either, because earlier verdicts lie there; `hide` covers tracked paths
+  and `ignored = true` shows the ignored ones.
 - `project` adds the repository's instruction files (`CLAUDE.md`,
   `AGENTS.md`, Codex rules). Choose it for a seat that writes code which
   must follow the repository's conventions, such as a room's drafter. It

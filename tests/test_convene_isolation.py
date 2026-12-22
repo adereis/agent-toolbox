@@ -15,7 +15,8 @@ from unittest.mock import patch
 
 from convene_support import REPO, STUBS, Sandbox, environment_of
 
-from convene import doctor, harnesses, isolation, platform, plan, round as round_
+from convene import (doctor, harnesses, isolation, platform, plan, round as round_,
+                     workspace)
 from convene.harnesses import claude as claude_, codex as codex_
 from convene.isolation import bwrap
 from convene.storage import read
@@ -562,6 +563,123 @@ class RealJailRepositoryTests(unittest.TestCase):
         self.assertIn("Read-only file system", done.stderr)
         self.assertEqual(self.box.git("tag"), "")
 
+    def scratch(self):
+        """A repository with earlier verdicts in it, ignored and committed."""
+        project = self.box.project
+        (project / ".gitignore").write_text("scratch/\n*.log\n")
+        (project / "verdicts").mkdir()
+        (project / "verdicts/r1.md").write_text("earlier verdict\n")
+        self.box.git("add", ".")
+        self.box.git("commit", "-q", "-m", "Record a verdict")
+        (project / "scratch/deep").mkdir(parents=True)
+        (project / "scratch/deep/notes.md").write_text("scratch verdict\n")
+        (project / "run.log").write_text("logged verdict\n")
+        (project / "draft.md").write_text("untracked, not ignored\n")
+        return project
+
+    def view(self, project, **seat):
+        """Everything a shell can read of the project as this seat sees it."""
+        seat = {"id": "s", "scope": "repo", "isolation": "enforced", "hide": [],
+                "ignored": True, **seat}
+        found = workspace.withheld(seat, project)
+        return self.shell("grep -rh verdict . --exclude-dir=.git; cat draft.md; "
+                          "touch scratch/x verdicts/x; git log -p --format=%s -1 -- verdicts",
+                          project, hide=found["named"] + found["ignored"])
+
+    def test_ignored_files_are_empty_to_a_seat_that_does_not_see_them(self):
+        project = self.scratch()
+        done, _ = self.view(project)
+        self.assertIn("scratch verdict", done.stdout, "the leak this closes")
+        self.assertIn("logged verdict", done.stdout)
+        done, got = self.view(project, ignored=False)
+        self.assertNotIn("scratch verdict", done.stdout)
+        self.assertNotIn("logged verdict", done.stdout)
+        self.assertIn("earlier verdict", done.stdout, "a tracked file stays")
+        self.assertIn("untracked, not ignored", done.stdout)
+        self.assertEqual(done.stderr.count("Read-only file system"), 2, done.stderr)
+        self.assertEqual(got["repository_hidden"],
+                         [str(project / "run.log"), str(project / "scratch")])
+
+    def test_a_nested_repository_answers_for_its_own_ignored_files(self):
+        """git lists none of a submodule's ignored files from outside it."""
+        project, part = self.box.project, self.box.root / "part"
+        part.mkdir()
+        (part / ".gitignore").write_text("scratch/\n")
+        (part / "kept.md").write_text("tracked in the part\n")
+        for step in (["init", "-q"], ["add", "."],
+                     ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "Part"]):
+            subprocess.run(["git", "-C", str(part), *step], check=True, capture_output=True)
+        self.box.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(part), "sub")
+        self.box.git("commit", "-q", "-m", "Add the part")
+        shutil.copytree(part, project / "deep/plain")
+        for nested in ("sub", "deep/plain"):
+            (project / nested / "scratch").mkdir()
+            (project / nested / "scratch/r1.md").write_text(f"verdict in {nested}\n")
+        done, got = self.view(project)
+        self.assertEqual(done.stdout.count("verdict in"), 2, "the leak this closes")
+        done, got = self.view(project, ignored=False)
+        self.assertNotIn("verdict in", done.stdout)
+        self.assertEqual(sorted(got["repository_hidden"]),
+                         [str(project / "deep/plain/scratch"), str(project / "sub/scratch")])
+        self.assertTrue(workspace.tracked(project, project / "sub/kept.md"),
+                        "a submodule's file is in its history, so hiding it warns")
+        # An uninitialized submodule is an empty folder and holds nothing.
+        self.box.git("submodule", "--quiet", "deinit", "-f", "sub")
+        self.assertEqual(workspace.ignored(project), [project / "deep/plain/scratch"])
+
+    def test_a_named_path_is_hidden_and_git_with_it_on_request(self):
+        project = self.scratch()
+        done, _ = self.view(project, hide=["verdicts"], ignored=False)
+        self.assertEqual(done.stdout.count("earlier verdict"), 1, "git history still holds it")
+        done, _ = self.view(project, hide=["verdicts", ".git"], ignored=False)
+        self.assertNotIn("earlier verdict", done.stdout)
+        self.box.git("worktree", "add", "-q", "--detach", str(self.box.root / "other"))
+        done, got = self.view(self.box.root / "other", hide=["verdicts", ".git"])
+        self.assertNotIn("earlier verdict", done.stdout, "a linked worktree's history goes too")
+        self.assertEqual(got["repository_git_dirs"], [])
+
+    def test_a_blind_seat_loses_ignored_files_and_its_receipt_says_so(self):
+        project = self.scratch()
+        self.box.tier("enforced")
+        for context, options, hidden in (
+                ("blind", {}, {"paths": [], "ignored": 2}), ("project", {}, None),
+                ("blind", {"ignored": True}, None),
+                ("project", {"ignored": False, "hide": ["verdicts", "scratch"]},
+                 {"paths": ["scratch", "verdicts"], "ignored": 1})):
+            with self.subTest(context=context, **options):
+                root, frozen = plan.prepare(self.box.plan(context=context, **options),
+                                            project_root=project, range_spec="HEAD~1..HEAD")
+                round_.run(root)
+                got = read(root / "records/skeptic/r001/receipt.json")
+                self.assertEqual(got["status"], "answered", got.get("error"))
+                self.assertEqual(got["access"].get("hidden"), hidden)
+                start = (environment_of(root) / "work/skeptic/START.md").read_text()
+                self.assertEqual("withheld from you" in start, hidden is not None)
+                self.assertEqual([w for w in got["warnings"] if w.startswith("hidden but")],
+                                 ["hidden but committed: verdicts; the files were empty to the "
+                                  "seat, and git history still held them (hide .git as well to "
+                                  "withhold it)"] if options.get("hide") else [])
+        self.assertIn("gave: the repository without scratch, verdicts, 1 git-ignored path",
+                      round_.render_status(round_.status(root)))
+
+    def test_a_file_name_that_is_not_utf8_is_hidden_and_recorded(self):
+        project = self.scratch()
+        name = os.fsdecode(b"caf\xe9.log")
+        (project / name).write_text("verdict\n")
+        self.box.tier("enforced")
+        root, _ = plan.prepare(self.box.plan(), project_root=project, range_spec="HEAD~1..HEAD")
+        round_.run(root)
+        got = read(root / "records/skeptic/r001/receipt.json")
+        self.assertEqual(got["status"], "answered", got.get("error"))
+        self.assertIn(str(project / name), got["isolation"]["repository_hidden"])
+
+    def test_more_hidden_files_than_a_jail_can_mask_are_refused_at_prepare(self):
+        self.box.tier("enforced")
+        with patch.object(bwrap, "MASK_ARGUMENTS", 3):
+            with self.assertRaisesRegex(RuntimeError, "2 paths .* --ignored"):
+                plan.prepare(self.box.plan(), project_root=self.scratch(),
+                             range_spec="HEAD~1..HEAD")
+
     def test_an_ordinary_checkout_needs_no_extra_bind(self):
         done, got = self.shell("git log --format=%s", self.box.project)
         self.assertIn("Initial commit", done.stdout, done.stderr)
@@ -835,6 +953,16 @@ class JailInvariantTests(unittest.TestCase):
         self.assertIn(f"--ro-bind {self.box.project} {self.box.project} "
                       f"--ro-bind {main}/.git {main}/.git", joined)
         self.assertNotIn(f"--ro-bind {main} ", joined)
+        # Hidden paths are masked after the repository is bound and before
+        # the workspace, which stays the last writable bind.
+        hidden = self.box.project / "app.py"
+        with patch.object(bwrap.sys, "platform", "linux"):
+            argv = isolation.get("enforced").wrap(
+                ["claude"], harness=harnesses.get("claude"), workspace=self.box.root / "work-claude",
+                seat_home=self.box.root / "seat-claude", project_root=self.box.project,
+                repo_ro=True, hide=[hidden]).argv
+        self.assertLess(argv.index(str(self.box.project)), argv.index(str(hidden)))
+        self.assertLess(argv.index(str(hidden)), argv.index(str(self.box.root / "work-claude")))
 
 
 class PlatformTests(unittest.TestCase):

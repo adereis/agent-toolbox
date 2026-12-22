@@ -88,7 +88,8 @@ def title_of(question):
 
 def start(question, seat_spec, *, context, project=None, persona=None, tools=None,
           web=None, images=None, scope=None, effort=None, files=(), out=None, name=None,
-          timeout=None, environ=None, tier="strongest", trusted=None, dirs=()):
+          timeout=None, environ=None, tier="strongest", trusted=None, dirs=(), hide=(),
+          ignored=None):
     """Prepare an ask and play its first round; returns the run directory.
 
     ``tier`` is for `convene doctor --live` alone; every ask runs under
@@ -113,10 +114,16 @@ def start(question, seat_spec, *, context, project=None, persona=None, tools=Non
     if dirs:
         supplied["dirs"] = [str(Path(d).expanduser().resolve()) for d in dirs]
     for key, value in (("effort", effort), ("scope", scope), ("web", web),
-                       ("images", images), ("trusted", trusted)):
+                       ("images", images), ("trusted", trusted), ("ignored", ignored)):
         if value is not None:
             supplied[key] = value
     project_root = runs.project_root(project)
+    if hide:
+        # Typed in a shell, so a path is taken from where the caller stands,
+        # as --file is; from outside the project, from the project's root.
+        here = [Path(p).expanduser().absolute() for p in hide]
+        supplied["hide"] = [str(p) if project_root in p.resolve().parents else raw
+                            for p, raw in zip(here, hide)]
     root, _ = plan_.freeze(supplied, plan_dir=project_root, plan_source="convene ask",
                            project_root=project_root, name=name, environ=environ, tier=tier)
     round_.run_round(root, 1, timeout=timeout)

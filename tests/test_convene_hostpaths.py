@@ -44,6 +44,17 @@ class UnseenPathTests(unittest.TestCase):
                 "/no/such/path and https://example.com/a/b and src/app.py.")
         self.assertEqual(self.unseen(text, scope="repo"), [])
 
+    def test_a_path_hidden_from_the_seat_is_refused_unless_staged(self):
+        (self.box.project / ".gitignore").write_text("scratch/\n")
+        (self.box.project / "scratch").mkdir()
+        (self.box.project / "scratch/r1.md").write_text("verdict\n")
+        text = f"Read {self.box.project}/scratch/r1.md and {self.box.project}/src/app.py."
+        self.assertEqual(self.unseen(text, scope="repo", ignored=True), [])
+        (line,) = self.unseen(text, scope="repo", ignored=False)
+        self.assertIn("scratch/r1.md: hidden from the seat", line)
+        (line,) = self.unseen(text, scope="repo", ignored=True, hide=["src"])
+        self.assertIn("src/app.py: hidden from the seat", line)
+
     def test_a_staged_file_is_named_by_its_materials_path(self):
         staged = [{"path": "review.diff", "source": {"kind": "file", "path": str(self.diff)}}]
         lines = self.unseen(f"Review {self.diff}.", staged)

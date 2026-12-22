@@ -40,7 +40,7 @@ class PrivateHome:
         return Place(str(start_in or workspace), str(workspace))
 
     def wrap(self, argv, *, harness, seat_home, workspace, project_root, repo_ro,
-             start_in=None, context="blind"):
+             start_in=None, context="blind", hide=()):
         seat_home = Path(seat_home)
         if not harness.home_variable:
             raise RuntimeError(f"{harness.name} has no private-home tier; use enforced or none")

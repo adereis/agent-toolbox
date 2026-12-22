@@ -21,6 +21,7 @@ learns of a seat's work only when its commits are landed.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -66,6 +67,67 @@ def outside_git_dirs(project_root):
         if not any(path == other or other in path.parents for other in (root, *found)):
             found.append(path)
     return found
+
+
+def tracked(project_root, path):
+    """Whether git tracks `path`, or anything under it, in the repository that holds it."""
+    path = Path(path) if Path(path).is_absolute() else Path(project_root) / path
+    return bool(git(path.parent, "ls-files", "--", f":(literal){path.name}", check=False).strip())
+
+
+def ignored(project_root):
+    """The paths git ignores in a checkout, a wholly ignored directory as one.
+
+    A symlink is left out: it holds no content, and masking one would mask
+    whatever it points to. A repository inside the checkout, a submodule or
+    a plain nested one, answers for itself, because git lists none of its
+    ignored files from outside. Empty outside git.
+    """
+    result = subprocess.run(["git", "-C", str(project_root), "ls-files", "--others", "--ignored",
+                             "--exclude-standard", "--directory", "-z"],
+                            capture_output=True, check=False)
+    paths = [Path(project_root) / os.fsdecode(name) for name in result.stdout.split(b"\0") if name]
+    paths = [p for p in paths if not p.is_symlink()]
+    for nested in _nested(project_root):
+        paths += ignored(nested)
+    return paths
+
+
+def _nested(project_root):
+    """The checked-out repositories directly inside a checkout, ignored ones aside."""
+    def names(*args):
+        done = subprocess.run(["git", "-C", str(project_root), "ls-files", "-z", *args],
+                              capture_output=True, check=False)
+        return [os.fsdecode(name) for name in done.stdout.split(b"\0") if name]
+    found = [line.partition("\t")[2] for line in names("--stage") if line.startswith("160000 ")]
+    # git names an untracked repository as a directory and looks no further.
+    found += [n for n in names("--others", "--exclude-standard") if n.endswith("/")]
+    # An uninitialized submodule is an empty folder, where git would answer
+    # for the repository around it.
+    return [p for p in (Path(project_root) / n for n in dict.fromkeys(found))
+            if (p / ".git").exists() and not p.is_symlink()]
+
+
+def withheld(seat, project_root):
+    """What a `repo` seat's jail hides from it now: {"named", "ignored"}.
+
+    `named` are the paths the caller asked to hide and `ignored` the ones
+    git ignores, when the seat does not see those. Read at each launch,
+    because a scratch folder can appear after prepare. Only the jail hides
+    anything, so every other tier withholds nothing.
+    """
+    out = {"named": [], "ignored": []}
+    if seat["scope"] != "repo" or seat["isolation"] != "enforced":
+        return out
+    kept = []
+    for kind, paths in (("named", [Path(project_root) / p for p in seat.get("hide") or []]),
+                        ("ignored", [] if seat.get("ignored", True) else ignored(project_root))):
+        for path in sorted(paths):
+            # A path under a masked one has nothing left to mask.
+            if path.exists() and not any(path == k or k in path.parents for k in kept):
+                kept.append(path)
+                out[kind].append(path)
+    return out
 
 
 def identity(project_root):

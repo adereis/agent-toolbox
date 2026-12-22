@@ -19,6 +19,7 @@ import os
 import re
 from pathlib import Path
 
+from convene import workspace
 from convene.isolation import bwrap
 
 # An absolute or home-relative path, not preceded by anything that would
@@ -69,14 +70,25 @@ def unseen(text, seat, project_root, materials):
     visible = [Path(t) for t in VISIBLE_TREES]
     if seat.get("scope") == "repo":
         visible.append(project)
-    lines, seen = [], set()
+    lines, seen, hidden = [], set(), None
     for raw, path in _candidates(text):
-        if raw in seen or _inside(path, visible):
+        if raw in seen:
             continue
+        if _inside(path, visible):
+            if seat.get("scope") != "repo" or not _inside(path, [project]):
+                continue
+            if hidden is None:
+                hidden = [p for kind in workspace.withheld(seat, project).values() for p in kind]
+            if not _inside(path, hidden):
+                continue
         seen.add(raw)
         if str(path) in staged:
             lines.append(f"{raw}: staged for the seat as materials/{staged[str(path)]}; "
                          "write that path instead")
+        elif hidden and _inside(path, hidden):
+            lines.append(f"{raw}: hidden from the seat, by hide or because git ignores it; stage "
+                         "it as a material (--file PATH, a `materials` entry), or show the seat "
+                         "ignored files (ignored = true, convene ask --ignored)")
         elif seat.get("scope") == "clone" and _inside(path, [project]):
             lines.append(f"{raw}: the seat works in its own clone of the repository; write "
                          f"the path relative to the repository root ({path.relative_to(project)})")

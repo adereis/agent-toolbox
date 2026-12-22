@@ -29,7 +29,7 @@ class Unisolated:
         return Place(str(start_in or workspace), str(workspace))
 
     def wrap(self, argv, *, harness, seat_home, workspace, project_root, repo_ro,
-             start_in=None, context="blind"):
+             start_in=None, context="blind", hide=()):
         env = base_environment()
         env["HOME"] = str(Path.home())
         real = harness.real_home()

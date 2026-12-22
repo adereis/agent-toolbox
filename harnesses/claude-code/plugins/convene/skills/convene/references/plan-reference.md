@@ -19,6 +19,8 @@ annotated template is `templates/panel.toml`.
 | `tools` | `read` | seat default: `none`, `read`, `write` |
 | `trusted` | `false` | seat default: `true` runs the seat on the host as the operator, under tier `none` (own harness home, logins and files) instead of the strongest tier; a config file may set it; refused in a fanout; a trusted agy seat takes `context = "full"`, widened from an inherited context and refused when the seat names a narrower one (`prepare --trusted`) |
 | `dirs` | `[]` | trusted seats only: directories, absolute or relative to the project, that the seat works in; named in its assignment, `--add-dir` for Claude and agy, writable roots for Codex under `tools = "write"`; each must exist |
+| `hide` | `[]` | seat default: files and directories of the repository a jailed `repo` seat sees empty, relative to the project; each must exist; a tracked one stays readable in git history unless `.git` is hidden too, and the receipt warns; refused outside the jail |
+| `ignored` | `false` under `blind`, else `true` | seat default: whether a jailed `repo` seat sees the files git ignores |
 | `web` | `true` | seat default: web search and fetch; `false` closes them (`prepare --no-web`); a seat with `tools = "none"` has none |
 | `images` | `false` | seat default: image generation (agy, codex; Claude has none unless an MCP server of the operator's makes images under `context = "full"`) (`prepare --images`) |
 | `visibility` | `board` | seat default: `board` or `blind` (never reads the board, so its position stays independent; read attributed except in a fanout); matters from round 2 |

@@ -99,6 +99,9 @@ OPTIONAL_TREES = ("/opt", "/var/lib", "/sys", "/nix", "/snap")
 # bound read-only where it still has real directories.
 USR_ALIASES = ("/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32")
 NAMESPACES = ("--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try")
+# Bubblewrap refuses more than 9000 arguments; the rest of a jail takes a few
+# hundred, so hidden paths may take this many.
+MASK_ARGUMENTS = 8000
 BUS_READY_SECONDS = 15
 # The record each bus directory keeps of the proxy that owns it, and how old
 # a directory must be before a sweep may judge it. The grace covers the gap
@@ -286,6 +289,24 @@ def sweep_buses(base, now=None):
     return removed
 
 
+def mask_arguments(paths, empty):
+    """Bubblewrap arguments that empty each path in place, read-only.
+
+    A directory becomes an empty one and a file an empty file, because a
+    bind cannot remove a name from a read-only tree.
+    """
+    out = []
+    for path in map(str, paths):
+        out += (["--tmpfs", path, "--remount-ro", path] if os.path.isdir(path)
+                else ["--ro-bind", str(empty), path])
+    if len(out) > MASK_ARGUMENTS:
+        raise RuntimeError(f"{len(paths)} paths of the repository are hidden from this seat, more "
+                           "than one jail can mask. Usually they are build output git ignores "
+                           "file by file: clean it, build outside the tree, or show the seat "
+                           "the ignored files (ignored = true, or convene ask --ignored)")
+    return out
+
+
 class Enforced:
     name = "enforced"
 
@@ -316,7 +337,7 @@ class Enforced:
         return Place(str(start_in), str(virtual))
 
     def wrap(self, argv, *, harness, seat_home, workspace, project_root, repo_ro,
-             start_in=None, context="blind"):
+             start_in=None, context="blind", hide=()):
         reason = self.available()
         if reason:
             raise RuntimeError(reason)
@@ -382,13 +403,19 @@ class Enforced:
         for file in harness.credential_files(real):
             if file.exists():
                 read_only.append((str(file), str(virtual_harness_home / file.relative_to(real))))
-        git_dirs = worktrees.outside_git_dirs(project_root) if repo_ro else []
+        # A linked worktree's history lives in the main checkout's .git; that
+        # directory is bound and nothing else of that checkout is. A caller
+        # who hides `.git` withholds the history, wherever it lives.
+        git_dirs = (worktrees.outside_git_dirs(project_root)
+                    if repo_ro and project_root / ".git" not in hide else [])
         if repo_ro:
-            # A linked worktree's history lives in the main checkout's .git;
-            # that directory is bound and nothing else of that checkout is.
             read_only += [(str(p), str(p)) for p in (project_root, *git_dirs)]
         for source, target in read_only:
             jail += ["--ro-bind", source, target]
+        if hide:
+            empty = Path(seat_home) / ".empty"
+            empty.touch()
+            jail += mask_arguments(hide, empty)
         jail += ["--bind", str(workspace), str(virtual_workspace)]
         staged = [name for name in READ_ONLY_IN_WORKSPACE if (workspace / name).exists()]
         for name in staged:
@@ -436,6 +463,7 @@ class Enforced:
             "chdir": chdir, "workspace": str(virtual_workspace),
             "repository_read_only": str(project_root) if repo_ro else None,
             "repository_git_dirs": [str(p) for p in git_dirs],
+            "repository_hidden": [str(p) for p in hide],
             "session_bus": None if bus is None else
             {"names": list(harness.bus_names), "proxy": BUS_PROXY, "filtered": True},
             "note": "the root is an allow-list of system trees bound read-only, so the "

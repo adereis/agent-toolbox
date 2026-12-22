@@ -30,11 +30,15 @@ def read(path):
 
 
 def write(path, value):
-    """Write JSON atomically: temp file, fsync, rename, directory fsync."""
+    """Write JSON atomically: temp file, fsync, rename, directory fsync.
+
+    A file name that is not UTF-8 reaches here as lone surrogates, which
+    `backslashreplace` writes as the JSON escapes that read back the same.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False,
-                                     encoding="utf-8") as handle:
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8",
+                                     errors="backslashreplace") as handle:
         json.dump(value, handle, indent=2, ensure_ascii=False, sort_keys=True)
         handle.write("\n")
         handle.flush()

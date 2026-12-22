@@ -260,10 +260,11 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
     write_text(record / "prompt.md", prompt)
     requested = session_id if mode != "start" else str(uuid.uuid4())
     argv, payload = harness.command(seat, mode, requested, prompt, place)
+    withheld = workspace.withheld(seat, plan["project_root"])
     launched = tier.wrap(argv, harness=harness, seat_home=seat_home, workspace=work,
                          project_root=plan["project_root"],
                          repo_ro=seat["scope"] == "repo", start_in=start_in,
-                         context=seat["context"])
+                         context=seat["context"], hide=withheld["named"] + withheld["ignored"])
     # Environment names a plan passes through on purpose, on every tier.
     launched.env.update({k: os.environ[k] for k in seat.get("env") or [] if k in os.environ})
     home = tier.home(harness, seat_home)
@@ -341,6 +342,13 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
                         "directory, where the key sits beside the letters")
     if not intact:
         warnings.append("the seat's materials changed during the turn")
+    hidden = [str(p.relative_to(plan["project_root"])) for p in withheld["named"]]
+    if ".git" not in hidden:
+        committed = [p for p in hidden if workspace.tracked(plan["project_root"], p)]
+        if committed:
+            warnings.append(f"hidden but committed: {', '.join(committed)}; the files were empty "
+                            "to the seat, and git history still held them (hide .git as well to "
+                            "withhold it)")
     warnings += got.pop("warnings", []) + checked.pop("warnings", [])
     # What the plan gave the seat beyond the defaults. These are the caller's
     # choices, recorded as facts; they are not warnings.
@@ -352,6 +360,8 @@ def launch(root, plan, seat, n, prompt, mode, session_id, *, timeout=None):
         ("trusted", "ran on the host as you: your home, logins and files"
          if seat.get("trusted") else None),
         ("dirs", seat.get("dirs")),
+        ("hidden", {"paths": hidden, "ignored": len(withheld["ignored"])}
+         if hidden or withheld["ignored"] else None),
         ("context_widened", seat.get("context_widened")),
         ("session_bus", bus["names"] if bus else None),
         ("mcp_servers", checked.get("mcp_servers")),
@@ -934,6 +944,10 @@ def access_text(access):
         parts.append("trusted, " + access["trusted"])
     if access.get("dirs"):
         parts.append("dirs " + ", ".join(access["dirs"]))
+    if access.get("hidden"):
+        paths, count = access["hidden"]["paths"], access["hidden"]["ignored"]
+        parts.append("the repository without " + ", ".join(
+            paths + ([f"{count} git-ignored path{'s' if count != 1 else ''}"] if count else [])))
     if access.get("context_widened"):
         widened = access["context_widened"]
         parts.append(f"context {widened['used']} for {widened['requested']} ({widened['why']})")

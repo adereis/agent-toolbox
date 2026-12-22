@@ -95,7 +95,8 @@ When the user wants an independent view, leave your own conclusion out,
 because a seat handed your hypothesis tends to confirm it.
 
 The seat runs at the project's git top level and can read the working
-tree, uncommitted changes included. Outside a git checkout it gets no
+tree, uncommitted changes included, but under `blind` not the files git
+ignores. Outside a git checkout it gets no
 files at all. A `--clone` seat is the exception: it works in its own
 clone, made from the last commit.
 
@@ -149,6 +150,12 @@ Options go before or after the seat:
 - `--images` enables image generation (`agy` or `codex`; Claude has no
   built-in image generator). Pair with `--out PATH` so the generated
   image is copied back to a path you choose.
+- `--hide PATH` (repeatable) empties a file or directory of the repository
+  in the seat's view. A blind seat already does not see what git ignores;
+  `--ignored` shows it (to run the project's virtual environment, say),
+  and `--no-ignored` hides it under another context. Use `--hide` for a
+  tracked folder of earlier verdicts, with `--hide .git` when the seat has
+  a shell and must not find them in history either.
 - `--effort LEVEL` passes the harness's own effort level.
 
 ## Delegating a coding task
@@ -256,8 +263,8 @@ convene ask --to NAME "And what happens when the timeout is zero?"
 `NAME` is the run name from the `---` line. The seat resumes its own
 session on the same model version, so write the follow-up as the next
 message of a conversation, not as a fresh brief. Persona, tools, context,
-web, images, clone, files, trust and directories are fixed when the ask
-starts. Ask again from scratch for a different
+web, images, clone, files, hidden paths, trust and directories are fixed
+when the ask starts. Ask again from scratch for a different
 seat or a different topic.
 
 ## When to use something else

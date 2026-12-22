@@ -9,6 +9,7 @@ after that: every turn re-hashes the inputs and the standing assignment.
 from __future__ import annotations
 
 import datetime
+import os
 import time
 from collections import Counter
 from pathlib import Path
@@ -17,6 +18,7 @@ from convene import (SCHEMA, config, harnesses, hostpaths, instruments, isolatio
                      runs,
                      staging, workspace)
 from convene.harnesses import TOOL_SETS
+from convene.isolation.bwrap import mask_arguments
 from convene.presets import panel
 from convene.storage import (digest, event, hashes, identifier, read, safe_name, write,
                              write_text)
@@ -33,7 +35,7 @@ VISIBILITY = ("board", "blind", "sealed")
 SCOPES = ("none", "repo", "clone")
 COMPACTION = ("forbid", "allow")
 SEAT_FIELDS = ("harness", "model", "effort", "tools", "visibility", "scope",
-               "compaction", "web", "images", "context", "trusted", "dirs")
+               "compaction", "web", "images", "context", "trusted", "dirs", "hide", "ignored")
 # Fields of earlier versions, refused by name with what replaced them.
 RETIRED = {
     "workspace": "`workspace` is now `scope`: \"none\", \"repo\" (was \"repo-ro\") or "
@@ -56,7 +58,7 @@ DEFAULTS = {"harness": "claude", "model": None, "effort": "high", "tools": "read
             "isolation": "strongest", "visibility": "board", "scope": "none",
             "compaction": "forbid", "rounds": 1, "jobs": None, "per_harness": 2,
             "post_length": 400, **harnesses.ABILITIES, "context": None,
-            "trusted": False, "dirs": [],
+            "trusted": False, "dirs": [], "hide": [], "ignored": None,
             "claude_args": [], "codex_args": [], "agy_args": [], "env": []}
 # What this version of the engine runs. Later phases lift these; until then
 # a plan asking for more is refused by name rather than run partially.
@@ -197,6 +199,47 @@ def _dirs(seat, project_root):
     return out
 
 
+def _hidden(seat, project_root):
+    """What a seat's view of the repository leaves out, checked: (hide, ignored).
+
+    `hide` comes back relative to the project. Each path must exist, because
+    a misspelled one would hide nothing and say nothing. A seat that sees
+    ignored files says so; left open, a blind seat does not, because what
+    git ignores is where a caller's scratch notes and earlier verdicts lie.
+    """
+    who = f"seat {seat['id']!r}"
+    if seat["ignored"] is not None and not isinstance(seat["ignored"], bool):
+        raise ValueError(f"{who}: ignored must be true (the seat sees the files git ignores) or "
+                         "false")
+    value = seat["hide"]
+    if not isinstance(value, list) or any(not isinstance(p, str) or not p for p in value):
+        raise ValueError(f"{who}: hide must be a list of paths in the repository")
+    shown = seat["context"] != "blind" if seat["ignored"] is None else seat["ignored"]
+    if seat["scope"] == "none":
+        return [], shown  # there is no repository to hide a part of
+    if seat["isolation"] != "enforced" and seat["scope"] == "repo" and (
+            value or seat["ignored"] is False):
+        raise ValueError(f"{who}: only the jail (Linux, bubblewrap, not a trusted seat) can hide "
+                         "part of the repository, and this seat runs under tier "
+                         f"\"{seat['isolation']}\"; drop hide and ignored = false, or give it "
+                         "scope = \"none\" and stage what it needs as materials")
+    root, out = Path(project_root).resolve(), []
+    for raw in value:
+        path = Path(os.path.normpath(root / Path(raw).expanduser())).resolve()
+        if root not in path.parents:
+            raise ValueError(f"{who}: hide names {raw}, which is not inside the repository "
+                             f"({path}); a jailed seat sees nothing outside it")
+        if not path.exists():
+            raise ValueError(f"{who}: hide names {raw}, and {path} does not exist; check the "
+                             "spelling, or drop it")
+        relative = str(path.relative_to(root))
+        if seat["scope"] == "clone" and (relative == ".git" or workspace.tracked(root, relative)):
+            raise ValueError(f"{who}: hide names {raw}, which git tracks, and a clone carries "
+                             "every tracked file; use scope = \"repo\"")
+        out.append(relative)
+    return list(dict.fromkeys(out)), shown
+
+
 def _seat(item, defaults, project_root, plan_dir, environ=None):
     if not isinstance(item, dict) or "id" not in item:
         raise ValueError("every seat needs an id")
@@ -307,6 +350,7 @@ def _seat(item, defaults, project_root, plan_dir, environ=None):
         raise ValueError(f"seat {seat['id']!r}: dirs names directories on this machine for "
                          "the seat to work in, and only a trusted seat (trusted = true) runs "
                          "where they are; stage files it only reads as materials instead")
+    seat["hide"], seat["ignored"] = _hidden(seat, project_root)
     if seat["context"] == "full" and seat["isolation"] == "private-home":
         from convene.isolation.private_home import FULL_NEEDS_OVERLAY
         raise ValueError(f"seat {seat['id']!r}: {FULL_NEEDS_OVERLAY}")
@@ -427,7 +471,13 @@ def _start_text(plan, seat, common, private):
             Path(plan["project_root"]) == Path(d) or Path(d) in Path(plan["project_root"]).parents
             for d in seat.get("dirs") or [])
         text += (f"The repository is at {plan['project_root']}"
-                 + ("" if writable else ", read-only") + ". Cite files by their path there.\n\n")
+                 + ("" if writable else ", read-only") + ". Cite files by their path there."
+                 # A file bound over cannot be made absent, so a seat finding
+                 # an empty one would report it as a defect.
+                 + (" Some files and directories may be withheld from you and look empty; that "
+                    "is deliberate, not a defect."
+                    if seat["isolation"] == "enforced" and (seat["hide"] or not seat["ignored"])
+                    else "") + "\n\n")
     elif seat["scope"] == "clone":
         # Untracked files ship too, so a seat must hear that its build output
         # does: live seats left __pycache__/ behind, and reviewers and judges
@@ -664,6 +714,11 @@ def freeze(supplied, *, plan_dir, plan_source, project_root=None, name=None, ran
         staging.check_unique(common + seat["_private"])
         harnesses.get(seat["harness"]).check_materials(
             seat, [m["path"] for m in common + seat["_private"]])
+    for seat in seats:
+        # Refused here rather than at launch, where the round would publish
+        # without the seat.
+        hidden = workspace.withheld(seat, project_root)
+        mask_arguments(hidden["named"] + hidden["ignored"], "empty")
     hostpaths.refuse(asked, seats, project_root, lambda seat: common + seat["_private"], "brief")
     if synthesizer and synthesizer not in {s["id"] for s in seats}:
         raise ValueError(f"synthesis.by names no seat: {synthesizer!r}")

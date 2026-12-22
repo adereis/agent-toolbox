@@ -197,7 +197,9 @@ The jail's invariants, each asserted by the test of the same label in
 - **J7 repository.** A `repo` seat gets the checkout read-only at its own
   path, and with it the git directories that lie outside it: a linked
   worktree's `.git` is a file pointing into the main checkout's `.git`,
-  which is bound read-only while that checkout's files stay absent.
+  which is bound read-only while that checkout's files stay absent. What
+  is hidden from the seat (`hide`, and under `blind` whatever git ignores)
+  is masked after those binds, and the receipt lists it.
 
 quirework's `providers/blind.py` is the same jail. A change to one of
 these invariants belongs in both, even while the code stays duplicated.
@@ -235,6 +237,15 @@ harness home (J2). The private-home tier has no overlay and refuses
 `full`, and a fanout's judge never takes it. Web and images are switches
 beside the context, and `*_args` and `env` stay the escape hatch for
 what has no name. Do not reintroduce grants.
+
+A blind seat does not see what git ignores, because an ignored scratch
+folder is where the caller's own earlier verdicts lie. That is a default
+of the context and not a separate setting to remember; `ignored` is its
+override. `workspace.withheld` is the one place that decides what a seat's
+view leaves out. It reads the tree at each launch, since a scratch folder
+can appear after prepare, and once at prepare, where a brief naming a
+hidden path and a tree too large to mask are refused. A tier that cannot
+hide refuses `hide` rather than recording a promise.
 
 Codex turns tools on by default between releases, and some arrive with the
 account rather than from any file. Every Codex seat, whatever its tool

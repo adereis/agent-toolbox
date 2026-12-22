@@ -133,6 +133,11 @@ elsewhere it gets none. The answer comes first, then any saved output
 path, one receipt line (served model, isolation tier, tool calls), every
 warning, and the command that follows up.
 
+In a jail, a blind seat does not see what git ignores (scratch notes,
+build output, local secrets); --ignored shows it, and --no-ignored hides
+it under another context. --hide PATH also empties a path of your choice.
+Hidden files look empty to the seat and the gave: line counts them.
+
 --clone delegates a task rather than a question, as a subagent working in
 a worktree does. The seat gets its own clone of the repository, detached
 at your last commit (never your uncommitted changes), with write tools and
@@ -244,6 +249,12 @@ def main(argv=None):
     p.add_argument("--dir", action="append", default=[], metavar="DIR", dest="dirs",
                    help="with --trusted: a directory the seat works in (writes there with "
                         "--tools write); repeatable")
+    p.add_argument("--hide", action="append", default=[], metavar="PATH",
+                   help="empty a file or directory of the repository in the seat's view of it "
+                        "(repeatable)")
+    p.add_argument("--ignored", action=argparse.BooleanOptionalAction, default=None,
+                   help="show the seat the files git ignores, or not (default: hidden under "
+                        "--context blind, shown otherwise)")
     p.add_argument("--out", metavar="PATH", default=None,
                    help="ask the seat to write outbox/NAME and copy it to PATH")
     p.add_argument("--context", default=None, choices=tuple(harnesses.CONTEXTS),
@@ -462,9 +473,11 @@ def _ask(args, project):
             if getattr(args, flag) is not None:
                 raise ValueError(f"--{flag} is fixed when an ask starts; a follow-up keeps it")
         if (args.no_repo or args.clone or args.file or args.no_web or args.images
-                or args.context or args.trusted or args.dirs):
-            raise ValueError("an ask's context, web, images, repository, clone, files, trust "
-                             "and directories are fixed when it starts; a follow-up keeps them")
+                or args.context or args.trusted or args.dirs or args.hide
+                or args.ignored is not None):
+            raise ValueError("an ask's hidden paths, context, web, images, repository, clone, "
+                             "files, trust and directories are fixed when it starts; a "
+                             "follow-up keeps them")
         message = ask_.read_question(args.words[0], sys.stdin)
         root, n = ask_.follow_up(runs.resolve(args.to, project), message,
                                  out=args.out, timeout=args.timeout)
@@ -486,7 +499,7 @@ def _ask(args, project):
                           images=True if args.images else None,
                           scope="none" if args.no_repo else "clone" if args.clone else None,
                           effort=args.effort, trusted=True if args.trusted else None,
-                          dirs=args.dirs, files=args.file, out=args.out, name=args.name,
+                          dirs=args.dirs, hide=args.hide, ignored=args.ignored, files=args.file, out=args.out, name=args.name,
                           timeout=args.timeout)
         n = 1
     data = ask_.result(root, n, out=args.out)

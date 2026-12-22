@@ -3,6 +3,8 @@
 import contextlib
 import io
 import os
+import shutil
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -184,6 +186,29 @@ class AskTests(unittest.TestCase):
                              "Is add() right?"])
         self.assertEqual(code, 1)
         self.assertRegex(out.getvalue(), r"--context is required(?s:.*)blind: (?s:.*)full: ")
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("/usr/bin/bwrap"),
+                         "needs the real bubblewrap")
+    def test_paths_are_hidden_from_a_jailed_ask(self):
+        self.box.tier("enforced")
+        (self.box.project / ".git/info/exclude").write_text("*.log\n")
+        (self.box.project / "run.log").write_text("x\n")
+        (self.box.project / "sub").mkdir()
+        (self.box.project / "sub/notes.md").write_text("x\n")
+        self.addCleanup(os.chdir, os.getcwd())
+        # A path is taken from the caller's directory, or from the project's
+        # root when the caller stands elsewhere.
+        for where, path, extra in ((self.box.project / "sub", "notes.md", []),
+                                   (self.box.root, "sub/notes.md", ["--ignored"])):
+            os.chdir(where)
+            code, text = self.cli("ask", "claude/opus", "Is add() right?", "--hide", path, *extra)
+            self.assertEqual(code, 0, text)
+            self.assertIn("gave: the repository without sub/notes.md"
+                          + ("" if extra else ", 1 git-ignored path") + "\n", text)
+        code, text = self.cli("ask", "--to", text.split("round 1 of ")[1].split(":")[0],
+                              "--no-ignored", "And now?")
+        self.assertEqual(code, 1)
+        self.assertIn("hidden paths", text)
 
     def test_a_question_on_stdin_and_a_withheld_repository(self):
         code, text = self.cli("ask", "claude/opus", "--no-repo", "-", "--name", "q3",
