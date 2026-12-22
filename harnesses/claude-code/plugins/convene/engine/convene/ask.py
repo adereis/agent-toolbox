@@ -22,7 +22,7 @@ from pathlib import Path
 
 from convene import (board, harnesses, hostpaths, landing, plan as plan_, round as round_,
                      runs)
-from convene.storage import digest, lock, read, safe_name, trail
+from convene.storage import digest, event, lock, read, safe_name, trail
 
 TITLE_LENGTH = 60
 
@@ -53,17 +53,42 @@ def _check_out(out):
     return target, filename
 
 
-def _deliver_out(root, seat_id, n, target, filename):
-    """Copy the seat's made deliverable to `--out PATH`; returns metadata or None."""
-    if target is None:
+def _play(root, n, target, timeout):
+    """Play round `n` and copy its deliverable to `--out PATH`.
+
+    The path is recorded first: a quota stop holds the round before anything
+    is made, and the command that closes it (`promote`) was never told where
+    the file goes.
+    """
+    if target is not None:
+        event(root, round=n, event="out", path=str(target))
+    round_.run_round(root, n, timeout=timeout)
+    if n in board.published_rounds(root):
+        deliver(root, n)
+
+
+def deliver(root, n):
+    """Copy round `n`'s deliverable to the `--out PATH` its ask gave.
+
+    Returns None when it gave none, else the path, whether the file was
+    saved there, and why not.
+    """
+    asked = [row["path"] for row in trail(root)
+             if row.get("event") == "out" and row.get("round") == n]
+    if not asked:
         return None
-    made = board.made_path(root, seat_id, n, filename)
+    root, plan = runs.load(root, verify=False)
+    target = Path(asked[-1])
+    made = board.made_path(root, plan["seats"][0]["id"], n, board.deliverable(plan, n, root))
+    out = {"path": str(target), "saved": False, "error": None}
     if not made.exists():
-        return {"path": str(target), "filename": filename, "saved": False}
+        return {**out, "error": "the seat did not write it"}
+    if target.exists():
+        # Checked before the ask spent anything, but a held round can close days later.
+        return {**out, "error": f"that path now exists; the file is at {made}"}
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(made, target)
-    return {"path": str(target), "filename": filename, "saved": True,
-            "bytes": target.stat().st_size, "sha256": digest(target)}
+    return {**out, "saved": True}
 
 
 def parse_seat(spec):
@@ -127,8 +152,7 @@ def start(question, seat_spec, *, context, project=None, persona=None, tools=Non
                             for p, raw in zip(here, hide)]
     root, _ = plan_.freeze(supplied, plan_dir=project_root, plan_source="convene ask",
                            project_root=project_root, name=name, environ=environ, tier=tier)
-    round_.run_round(root, 1, timeout=timeout)
-    _deliver_out(root, harness, 1, target, filename)
+    _play(root, 1, target, timeout)
     return root
 
 
@@ -162,8 +186,7 @@ def follow_up(root, message, *, out=None, timeout=None):
         if filename is not None:
             (root / "chair" / f"r{n:03d}.deliverable").write_text(filename + "\n", encoding="utf-8")
         board.extend(root, n)
-    round_.run_round(root, n, timeout=timeout)
-    _deliver_out(root, seat["id"], n, target, filename)
+    _play(root, n, target, timeout)
     return root, n
 
 
@@ -195,8 +218,9 @@ def result(root, n=None, *, out=None):
             target = Path(out).expanduser().resolve()
             output = ({"path": str(target), "filename": asked_file, "saved": True,
                        "bytes": target.stat().st_size, "sha256": digest(target)}
-                      if target.exists() and made.exists()
-                      else {"path": str(target), "filename": asked_file, "saved": False})
+                      if target.exists() and made.exists() and digest(target) == digest(made)
+                      else {"path": str(target), "filename": asked_file, "saved": False,
+                            "kept": str(made) if made.exists() else None})
         elif made.exists():
             output = {"path": str(made), "filename": asked_file, "saved": True,
                       "bytes": made.stat().st_size, "sha256": digest(made)}
@@ -278,7 +302,9 @@ def render(data):
     if data["error"] and data["status"] != "answered":
         lines.append(f"error: {data['error'][:400]}")
     if output and not output.get("saved") and data["status"] == "answered":
-        lines.append(f"! {output['filename']} NOT MADE: the seat answered without writing "
+        lines.append(f"! {output['path']} NOT SAVED: that path now exists; the file is at "
+                     f"{output['kept']}" if output.get("kept") else
+                     f"! {output['filename']} NOT MADE: the seat answered without writing "
                      f"outbox/{output['filename']}")
     lines += _delegated_lines(data.get("delegated"), data["status"])
     if data["access"]:

@@ -331,6 +331,28 @@ class AskTests(unittest.TestCase):
         self.assertFalse(out3.exists())
         self.assertIn("missing.png NOT MADE", text)
 
+    def test_out_is_delivered_when_a_held_round_is_promoted(self):
+        out = self.box.root / "out/plan.md"
+        code, text = self.cli("ask", "codex/sol", "--name", "q-held", "--out", str(out),
+                              "[[stub:quota-refused-once]] Write the plan.")
+        self.assertEqual(code, 3, text)
+        self.assertEqual(self.cli("continue", "q-held", "codex")[0], 0)
+        self.assertFalse(out.exists())
+        code, text = self.cli("promote", "q-held", "1")
+        self.assertEqual(code, 0, text)
+        self.assertIn(f"saved: {out}", text)
+        self.assertEqual(out.read_text(), "Deliverable plan.md from codex.\n")
+        # A path taken while the round was held is not overwritten.
+        taken = self.box.root / "out/taken.md"
+        self.assertEqual(self.cli("ask", "codex/sol", "--name", "q-taken", "--out", str(taken),
+                                  "[[stub:quota-refused-once]] Write it.")[0], 3)
+        self.assertEqual(self.cli("continue", "q-taken", "codex")[0], 0)
+        taken.write_text("mine\n")
+        code, text = self.cli("promote", "q-taken", "1")
+        self.assertEqual(code, 1, text)
+        self.assertRegex(text, r"NOT SAVED: that path now exists; the file is at \S+taken\.md")
+        self.assertEqual(taken.read_text(), "mine\n")
+
     def test_images_open_on_codex_and_are_refused_on_claude_without_mcp(self):
         out = self.box.root / "codex.png"
         code, text = self.cli("ask", "codex/sol", "--images", "--out", str(out),

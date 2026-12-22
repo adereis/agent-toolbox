@@ -246,7 +246,8 @@ The exit status says how the turn ended:
   when the window resets. Retrying spends the user's quota, so run
   nothing more unless they ask. Once it resets, the `next:` line names
   the commands: `convene continue NAME SEAT`, then `convene promote NAME N`.
-  After that, `convene board NAME --round N` shows the answer.
+  After that, `convene board NAME --round N` shows the answer, and an
+  `--out` file is where the ask asked for it (`promote` says so).
 - **1, failed or refused.** Report the error as written. A delegated
   task that answered but whose branch did not move also exits 1; its
   `!` line names the `convene land` command that lands it elsewhere. A Codex seat

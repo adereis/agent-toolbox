@@ -630,7 +630,11 @@ def dispatch(args):
               + _unmade(outcome))
         for line in _landed(outcome):
             print(line)
-        return 0
+        saved = ask_.deliver(root, args.number) if outcome["posted"] else None
+        if saved:
+            print(f"saved: {saved['path']}" if saved["saved"] else
+                  f"! {saved['path']} NOT SAVED: {saved['error']}")
+        return 1 if saved and not saved["saved"] else 0
     if args.command == "land":
         result = landing.land(runs.resolve(args.run, project), seat=args.seat,
                               round_number=args.round_number, branch=args.branch)

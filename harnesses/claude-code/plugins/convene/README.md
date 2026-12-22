@@ -116,7 +116,8 @@ images (exiting 1 if the seat answered without writing it). A long question
 can come from standard input: `convene ask codex/sol --context blind - < question.md`. The
 exit status is 0 when the seat answered (and wrote `--out` when requested),
 3 when a provider quota holds the turn, and 1 when it failed. On a hold, the
-`next:` line names `continue` and `promote`, as for any held round.
+`next:` line names `continue` and `promote`, as for any held round;
+`promote` then writes the `--out` file where the ask asked for it.
 
 An ask is a run of kind `ask` like any other, so `status`, `board`,
 `usage`, `export` and `prune` all work on it. A follow-up is filed as the
