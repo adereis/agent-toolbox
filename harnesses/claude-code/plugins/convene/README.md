@@ -445,6 +445,15 @@ the jail binds that directory read-only too: `git log`, `git show` and
 `git diff` work, and the main checkout's own files stay absent. The
 receipt's `isolation` object names it under `repository_git_dirs`.
 
+That directory also holds each checkout's own state, which may be work
+nobody committed. The jail empties what belongs to the other checkouts:
+their indexes, a merge or rebase in progress, their submodules'
+directories. Two things stay readable because git shares them: a stash,
+whichever checkout made it, and the bare contents of a file staged in
+another checkout, which sit unnamed in the object store until git cleans
+up. The receipt lists both sides under `repository_other_checkouts`. Hide
+`.git` from a seat that must see neither.
+
 The tier is not a setting. Every seat takes the strongest tier the machine
 offers for its harness, resolved at prepare time, frozen into the plan and
 stamped on every receipt, unless it is trusted (below), which chooses

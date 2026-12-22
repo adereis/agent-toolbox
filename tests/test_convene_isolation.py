@@ -563,6 +563,37 @@ class RealJailRepositoryTests(unittest.TestCase):
         self.assertIn("Read-only file system", done.stderr)
         self.assertEqual(self.box.git("tag"), "")
 
+    def test_uncommitted_state_of_other_checkouts_is_empty(self):
+        """The shared git directory also holds each checkout's own index."""
+        main, other = self.box.project, self.box.root / "other"
+        self.box.git("worktree", "add", "-q", "-b", "third", str(other))
+        for tree in (main, other, self.tree):
+            (tree / "secret.txt").write_text(f"staged in {tree.name}\n")
+            subprocess.run(["git", "-C", str(tree), "add", "secret.txt"], check=True)
+        (main / ".git/MERGE_MSG").write_text("half a merge\n")
+        common = main / ".git"
+        look = "; ".join(f"GIT_INDEX_FILE={index} git show :secret.txt" for index in (
+            common / "index", common / "worktrees/other/index"))
+        done, got = self.shell(
+            f"{look}; cat {common}/MERGE_MSG; ls {common}/worktrees; git show :secret.txt; "
+            "git status --short; set -e; git fsck; git log --all --format=%s; git stash list; "
+            "git branch -a; git for-each-ref; git blame app.py; git worktree list; "
+            "git reflog; git show --stat HEAD; git grep -c . HEAD", self.tree)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("staged in project", done.stdout)
+        self.assertNotIn("staged in other", done.stdout)
+        self.assertNotIn("half a merge", done.stdout)
+        self.assertTrue(done.stdout.startswith("linked\nstaged in linked\nA  secret.txt\n"),
+                        done.stdout)
+        listed = got["repository_other_checkouts"]
+        self.assertIn(str(common / "index"), listed["hidden"])
+        self.assertIn("stash", listed["still_shared"])
+        # From the main checkout, the worktrees are the others.
+        done, got = self.shell(f"ls {common}/worktrees; git show :secret.txt; git status --short",
+                               main)
+        self.assertEqual(done.stdout, "staged in project\nA  secret.txt\n")
+        self.assertEqual(got["repository_other_checkouts"]["hidden"], [str(common / "worktrees")])
+
     def scratch(self):
         """A repository with earlier verdicts in it, ignored and committed."""
         project = self.box.project

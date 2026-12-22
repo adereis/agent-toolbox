@@ -307,6 +307,26 @@ def mask_arguments(paths, empty):
     return out
 
 
+def mask_checkouts(project_root, seat_home):
+    """Bubblewrap arguments that empty the git state of the repository's other
+    checkouts, and the paths they cover (`workspace.other_checkouts`)."""
+    paths, own = worktrees.other_checkouts(project_root)
+    out, empty = [], Path(seat_home) / ".empty"
+    empty.touch()
+    for path in paths:
+        if path.name == "worktrees":
+            out += ["--tmpfs", str(path)]
+            out += ["--ro-bind", str(own), str(own)] if own else []
+            out += ["--remount-ro", str(path)]
+        elif path.name == "index":
+            index = Path(seat_home) / ".empty-index"
+            worktrees.empty_index(project_root, index)
+            out += ["--ro-bind", str(index), str(path)]
+        else:
+            out += mask_arguments([path], empty)
+    return out, paths
+
+
 class Enforced:
     name = "enforced"
 
@@ -412,6 +432,10 @@ class Enforced:
             read_only += [(str(p), str(p)) for p in (project_root, *git_dirs)]
         for source, target in read_only:
             jail += ["--ro-bind", source, target]
+        other = []
+        if repo_ro and project_root / ".git" not in hide:
+            arguments, other = mask_checkouts(project_root, seat_home)
+            jail += arguments
         if hide:
             empty = Path(seat_home) / ".empty"
             empty.touch()
@@ -463,6 +487,10 @@ class Enforced:
             "chdir": chdir, "workspace": str(virtual_workspace),
             "repository_read_only": str(project_root) if repo_ro else None,
             "repository_git_dirs": [str(p) for p in git_dirs],
+            "repository_other_checkouts": {
+                "hidden": [str(p) for p in other],
+                "still_shared": "the object store, refs and stash: a stash made in any checkout, "
+                                "and by its object id a file staged in one"} if other else None,
             "repository_hidden": [str(p) for p in hide],
             "session_bus": None if bus is None else
             {"names": list(harness.bus_names), "proxy": BUS_PROXY, "filtered": True},

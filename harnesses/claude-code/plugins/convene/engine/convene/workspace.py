@@ -69,6 +69,52 @@ def outside_git_dirs(project_root):
     return found
 
 
+# What every checkout of a repository shares in its git directory, with the
+# `*_HEAD` files, which only name commits. The rest (the index, a rebase or
+# merge in progress, the submodules' own directories) is one checkout's
+# state and may hold content nobody committed.
+SHARED_GIT = frozenset({"objects", "refs", "packed-refs", "reftable", "HEAD", "config",
+                        "config.worktree", "info", "shallow", "logs", "hooks", "description",
+                        "branches", "worktrees", "lfs", "annex"})
+
+
+def other_checkouts(project_root):
+    """The git state of the repository's other checkouts, which a seat need not see.
+
+    Returns (paths, own): `paths` to empty, and `own`, this checkout's
+    directory under a listed `worktrees`, or None. From a linked worktree
+    that is the main checkout's index and the like, and every other
+    worktree's directory; from the main checkout, the worktrees' alone. What
+    the repository shares stays readable: a stash, and the bare contents of
+    a file staged elsewhere, which sit in the common object store.
+    """
+    out = git(project_root, "rev-parse", "--path-format=absolute", "--git-common-dir",
+              "--git-dir", check=False).splitlines()
+    if len(out) != 2:
+        return [], None
+    common, own = map(Path, out)
+    linked = own.parent == common / "worktrees"
+    if common != own and not linked:
+        return [], None
+    paths = [common / "worktrees"] if (common / "worktrees").is_dir() else []
+    if linked:
+        paths += [p for p in sorted(common.iterdir())
+                  if p.name not in SHARED_GIT and not p.name.endswith("_HEAD")
+                  and not p.is_symlink()]
+        paths += [p for p in [common / "logs" / "HEAD"] if p.is_file()]
+    return paths, own if linked else None
+
+
+def empty_index(project_root, target):
+    """Write a valid index naming no files, which git reads where an empty file stops it."""
+    done = subprocess.run(["git", "-C", str(project_root), "update-index",
+                           "--force-write-index"],
+                          capture_output=True, text=True, check=False,
+                          env={**os.environ, "GIT_INDEX_FILE": str(target)})
+    if done.returncode:
+        raise RuntimeError(f"git could not write an empty index: {done.stderr.strip()[:300]}")
+
+
 def tracked(project_root, path):
     """Whether git tracks `path`, or anything under it, in the repository that holds it."""
     path = Path(path) if Path(path).is_absolute() else Path(project_root) / path

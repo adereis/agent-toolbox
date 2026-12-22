@@ -197,7 +197,10 @@ The jail's invariants, each asserted by the test of the same label in
 - **J7 repository.** A `repo` seat gets the checkout read-only at its own
   path, and with it the git directories that lie outside it: a linked
   worktree's `.git` is a file pointing into the main checkout's `.git`,
-  which is bound read-only while that checkout's files stay absent. What
+  which is bound read-only while that checkout's files stay absent. The
+  git state that belongs to the repository's other checkouts
+  (`workspace.other_checkouts`) is emptied by an allow-list of what git
+  shares, so a new file git keeps per checkout is hidden by default. What
   is hidden from the seat (`hide`, and under `blind` whatever git ignores)
   is masked after those binds, and the receipt lists it.
 
