@@ -446,7 +446,7 @@ isolation tier hides it from the seat's hands:
 
 | Tier | Platform | What the OS enforces | Attestation |
 |---|---|---|---|
-| `enforced` | Linux with `bwrap` | root is an allow-list of system trees bound read-only (`/usr`, `/etc`, `/opt`, `/var/lib`, `/sys`); home blanked; only the private harness home, the launcher, credentials and the workspace bound back; own pid/ipc/uts namespaces, minimal `/dev`, no `/run/user` and no session bus; repository read-only when `scope = "repo"` | `enforced: true` |
+| `enforced` | Linux with `bwrap` | root is an allow-list of system trees bound read-only (`/usr`, `/etc`, `/opt`, `/var/lib`, `/sys`, `/nix`, `/snap` where present); home blanked; only the private harness home, the launcher, credentials and the workspace bound back; own pid/ipc/uts namespaces, minimal `/dev`, no `/run/user` and no session bus; repository read-only when `scope = "repo"` | `enforced: true` |
 | `private-home` | Linux, macOS | private `HOME`, `CLAUDE_CONFIG_DIR`/`CODEX_HOME`, environment allow-list, neutral working directory | `advisory: true`; a tool given an absolute path can open it |
 | `none` | any | nothing; the seat runs in the operator's own harness home | `enforced: false` |
 
@@ -635,7 +635,8 @@ Defaults that should apply to every plan go in a config file:
 `~/.config`), `<project>/.convene/config.toml` for a project. Both accept the
 seat-default keys (`harness`, `model`, `effort`, `tools`,
 `visibility`, `scope`, `compaction`, `web`, `images`, `trusted`, `persona`,
-`claude_args`, `codex_args`, `agy_args`, `env`, `jobs`) and nothing else.
+`claude_args`, `codex_args`, `agy_args`, `env`, `jobs`, `per_harness`,
+`min_quota`) and nothing else.
 `context` is refused there, because it is the caller's choice for each
 run. The project file wins over
 the user file, the plan over both, a seat over the plan, and `prepare`'s

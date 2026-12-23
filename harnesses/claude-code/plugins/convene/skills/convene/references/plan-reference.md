@@ -48,7 +48,8 @@ annotated template is `templates/panel.toml`.
 
 Defaults for every plan come from `$XDG_CONFIG_HOME/agent-toolbox/convene.toml`
 and `<project>/.convene/config.toml`, which accept the seat-default keys
-above except `context`, and nothing else. `prepare --context C`,
+above except `context`, `dirs`, `hide` and `ignored`, and nothing else.
+`prepare --context C`,
 `--tools SET`, `--no-web` and `--images` override the defaults for one
 run. A plan, seat or config file naming `grants` is refused with the new
 spelling, and so is one naming `workspace` (now `scope`) or `isolation`
