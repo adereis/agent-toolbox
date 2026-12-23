@@ -4,6 +4,52 @@ Reusable tools, prompts, instructions, skills, and hooks for coding agents.
 Shared components live alongside explicit integrations for individual
 harnesses; each component documents where it works.
 
+## Statusline: context, cost and quota under every prompt
+
+The statusline is one design rendered by every harness's own status-line
+hook: a two-row columnar display, dim headers over colored values. The
+Claude Code line shows the workspace and branch, the active model and
+effort, context fill, session cost, the 5-hour and weekly quota windows
+plus a column per model, the billing profile and memory; Antigravity and
+Codex adapt the same columns to their payloads. Context and quota cells
+run green below 50% used, yellow through 79% and red from 80%, so one
+glance says how much room the session has.
+
+```
+mode   workspace            branch   model    effort   context   limit   cost    ↻14:30   week   model-B   profile   memory
+[NOR]  ~/projects/demo-app  main*    model-A  high     23%       400k    $1.23   42%      40%    17%       example   312.5 MB
+```
+
+That is Claude Code's line; the values are fictitious, and the `↻14:30`
+header is the local time the 5-hour window resets at. Each harness gets
+the line from the component built for its own payload:
+
+- **Claude Code**: `statusline.sh`
+  ([settings](harnesses/claude-code/settings/README.md)), with
+  `statusline-usage.sh` beside it feeding the per-model weekly columns
+  from the same endpoint `/usage` reads. The
+  [statusline plugin](harnesses/claude-code/plugins/statusline/README.md)
+  draws the agent panel — the subagents below the prompt — in the same
+  columns, as a mod.
+- **Antigravity (`agy`)**: `statusline.sh`
+  ([settings](harnesses/agy/settings/README.md)), modeled on Claude
+  Code's; the quota buckets arrive in the status-line payload itself, so
+  there is no sidecar, and the agent rows are agy's own.
+- **Codex**: the native terminal
+  [status line](harnesses/codex/README.md#native-terminal-status-line),
+  rendered through a local MCP provider (Codex 0.174.0 or later), and the
+  [tmux launcher](harnesses/codex/README.md#tmux-status-display)'s
+  two-row status area beneath the pane.
+
+Claude Code's and Antigravity's scripts install with the `settings`
+component and are then registered in the harness's own settings file,
+with the exact snippet on each settings page above. Codex's native
+status line is not installed: `~/.codex/config.toml` names the provider
+script in the checkout. The tmux launcher installs with the `scripts`
+component. The Codex page carries both snippets. The agent panel rows
+install as the `statusline` plugin
+(`claude plugin install statusline@agent-toolbox`).
+
 ## Convene: other models as reviewers, rooms and delegates
 
 [Convene](harnesses/claude-code/plugins/convene/README.md) is a Claude Code
@@ -61,6 +107,8 @@ judged before anyone learns whose they are.
 
 | Component | Harness | Documentation |
 |-----------|---------|---------------|
+| Two-row columnar statusline: context, cost and quota under the prompt | Claude Code, Codex, Antigravity (`agy`) | [Claude Code](harnesses/claude-code/settings/README.md), [Codex](harnesses/codex/README.md#native-terminal-status-line), [Antigravity](harnesses/agy/settings/README.md) |
+| Agent panel rows as aligned columns (a mod) | Claude Code plugin | [statusline plugin](harnesses/claude-code/plugins/statusline/README.md) |
 | Convene: asks and delegated tasks to other models, multi-seat review panels, design rooms and sealed fanouts, with isolation tiers and receipts | Claude Code plugin; Codex skill and command; seats on Claude Code, Codex and Antigravity | [Convene](harnesses/claude-code/plugins/convene/README.md), [from Codex](harnesses/codex/README.md#convene-from-codex) |
 | Session history and resume | Claude Code | [Utilities](harnesses/claude-code/scripts/README.md) |
 | Session history and resume | Codex | [Codex integration](harnesses/codex/README.md) |
@@ -72,9 +120,6 @@ judged before anyone learns whose they are.
 | Release digest against local configuration | Claude Code | [Utilities](harnesses/claude-code/scripts/README.md#claude-code-whats-newpy) |
 | Release digest against local configuration | Codex | [Release digest](harnesses/codex/README.md#release-digest) |
 | Release digest against local configuration | Antigravity (`agy`) | [Antigravity integration](harnesses/agy/README.md#release-digest-agy-whats-newpy) |
-| Statusline and quota display | Claude Code | [Settings](harnesses/claude-code/settings/README.md) |
-| Agent panel rows as aligned columns (a mod) | Claude Code plugin | [statusline plugin](harnesses/claude-code/plugins/statusline/README.md) |
-| Two-row columnar statusline and quota display | Antigravity (`agy`) | [Settings](harnesses/agy/settings/README.md) |
 | Hooks | Claude Code | [Hooks](harnesses/claude-code/hooks/README.md) |
 | Usage pacing: advise at 50% of the 5-hour limit, pause near a limit, resume after the reset | Claude Code, Antigravity (`agy`), Codex CLI on a subscription | [Claude Code](harnesses/claude-code/scripts/README.md#claude-code-usage-pacingpy), [Antigravity](harnesses/agy/README.md#usage-pacing-agy-usage-pacingpy), [Codex CLI](harnesses/codex/README.md#usage-pacing) |
 | Teaching skill | Claude Code, Codex, Antigravity | [Shared workflow](skills/teach/SKILL.md) |
@@ -147,6 +192,7 @@ agent-toolbox/
 ├── instructions/         # Opt-in policy modules
 ├── tools/                # Installer and common utility code
 ├── harnesses/
+│   ├── agy/              # Antigravity settings, scripts, and skills
 │   ├── claude-code/      # Claude wrappers, hooks, settings, utilities, plugins
 │   └── codex/            # Codex profiles, wrappers, and session utility
 ├── examples/             # Reference implementations, excluded from install
