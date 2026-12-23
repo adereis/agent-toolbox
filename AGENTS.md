@@ -34,6 +34,25 @@ the repository itself.
 - README files document usage and installation. This file documents developer
   conventions. Keep `CLAUDE.md` as the entry point to this file.
 
+## Documentation
+
+A change is not done until the docs that describe it say what the code
+now does, in the same commit. Documentation drifts one enumeration at a
+time — a new key missing from a list that still reads as complete — and
+each drift survives until a reader acts on what is no longer true. When
+behavior changes:
+
+- update the docs that name the changed behavior, the component's own
+  README and skill foremost, in the same commit as the code;
+- update an enumeration where one exists — a flag list, a plan-field
+  table, the keys a config file accepts, the trees a tier binds — not
+  just the prose around it;
+- add a row to the root README's component table for a new component or
+  an existing one gaining a harness, and a line to its layout tree for a
+  new directory;
+- keep a CLI's `--help` and the README documenting it in agreement: the
+  same verbs, flags and exit codes.
+
 ## Compatibility
 
 Share task instructions where behavior is portable. Keep event payloads,
